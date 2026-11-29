@@ -11,7 +11,7 @@ A modernized, cross-platform replica of [claude-photo-sorter](https://github.com
 
 ## Status
 
-The command-line engine, the server and the dashboard are all written. **Nothing has been verified on real hardware yet**, Windows included: every platform behaviour is written but not run. The automated test suites do pass (443 Python and 227 dashboard tests), but they use fakes for the operating system, so they say nothing about the folder picker or the file manager. [`docs/platform-support.md`](docs/platform-support.md) lists each platform-specific behaviour (folder picker, copy, show in Explorer, and so on) with what to check and what the result should be. [`BUILD-TEST-LEDGER.md`](BUILD-TEST-LEDGER.md) records what has and has not been run.
+The command-line engine, the server and the dashboard are all written. **Almost nothing has been verified on real hardware yet.** Laya has had one real CPU run on Windows (see [`BUILD-TEST-LEDGER.md`](BUILD-TEST-LEDGER.md)); every other platform behaviour is written but not run. The automated test suites do pass (458 Python and 231 dashboard tests), but they use fakes for the operating system, so they say nothing about the folder picker or the file manager. [`docs/platform-support.md`](docs/platform-support.md) lists each platform-specific behaviour (folder picker, copy, show in Explorer, and so on) with what to check and what the result should be. [`BUILD-TEST-LEDGER.md`](BUILD-TEST-LEDGER.md) records what has and has not been run.
 
 ## Install and run
 
@@ -89,9 +89,9 @@ Under **Advanced**, "Who looks at the photos" has four options. The pick is reme
 | Speed | Batches of about 90 files | About 0.7 s a photo on a CPU, after about 7 s to load | Depends on your computer and the model | One call per file |
 | Photos leave your computer | Previews go to Claude Code | No | No | Previews go to TypeSafe |
 
-Laya is new here and still being checked: with its default small model it sends many photos to the catch-all folder. Try 200 random files first.
+Laya is new here and still being checked: in our one test with its default small model it sent every photo to the catch-all folder. Try 200 random files first, and look before trusting it.
 
-Laya and Ollama only look at the small previews the scan already made, never your originals. A photo they are unsure about goes to the last folder of its kind (the catch-all).
+Laya and Ollama only look at the small previews the scan already made, never your originals. A photo they are unsure about goes to the last folder of its kind (the catch-all), and the sort log says how many that was. Changing `LAYA_MODEL` or `OLLAMA_MODEL` starts the labelling fresh instead of reusing the old model's answers.
 
 Optional settings, in your environment or in `.env`:
 

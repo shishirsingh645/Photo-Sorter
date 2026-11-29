@@ -47,7 +47,7 @@ Known gaps:
 
 - The dashboard's Laya and Ollama options have never been looked at in a real browser.
 - Ollama behind a corporate proxy is bypassed on purpose (photos go only to 127.0.0.1). Not tried.
-- `/api/state` takes about 0.5 s longer on Windows when Ollama is not installed. Fix pending.
+- `/api/state` took about 0.5 s longer on Windows when Ollama is not installed. Fixed in code (0.15 s probe, reused for 5 s); not yet re-measured.
 - `SEC_PER_FILE` in `web/src/estimates.ts` is not yet checked against the real timings above.
 - First download of Laya's reader behind a proxy: not tried.
 - macOS and Linux: nothing run.

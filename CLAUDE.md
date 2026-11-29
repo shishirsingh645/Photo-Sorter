@@ -82,7 +82,7 @@ The open dashboard refreshes itself when these run.
 - Ollama says it does not have the model: run `ollama pull <model>` (default `qwen2.5vl:3b`), then try again.
 - Ollama refuses the host: `OLLAMA_HOST` points away from this computer. Set it to `http://127.0.0.1:11434`. Photos never leave the computer, on purpose.
 - Laya or Hugging Face print a "torch threads" note or a symlink warning on Windows the first time: harmless.
-- A photo Laya is unsure about lands in the last folder of its kind. That is normal.
+- A photo Laya is unsure about lands in the last folder of its kind. That is normal. If most of them land there, tell the person, and suggest Claude, fewer folders, or `LAYA_MODEL=4b`. The sort log says how many files Laya or Ollama were unsure about.
 - A batch failed: press Start sorting again. Finished batches are kept.
 - The page says the dashboard has not been built: `web/dist/` is missing. Run `npm ci` then `npm run build` inside `web/`.
 - The **Choose folder** button says the folder window is unavailable: Python has no `tkinter` (on Debian and Ubuntu, `sudo apt install python3-tk`). The setup card still lets them type a path.
@@ -113,9 +113,9 @@ The open dashboard refreshes itself when these run.
 ### Architecture
 
 - **Pipeline**: every step is a plain function in `photosorter/core/` (peek, scan, dupes, sheets, label, apply), so the CLI (`photosorter/__main__.py`) and the server run the same code. Each step reads the previous step's files in `data/` / `work/` and writes its own. Labellers are in `core/labelers/` behind `make_labeler`: `claude.py` and `choice.py` (reads the saved pick), plus the per-file ones (`perfile.py` is the shared loop, `laya.py` and `ollama.py` plug into it). The dashboard's labeller pick is saved in `work/settings.json` and used when `--labeler` is left out.
-- **Label merge order**: `work/overrides.json` (from **Move to**) beats everything; Jev wins at confidence ≥ 0.7 or where Claude gave nothing; otherwise Claude. Claude batches are cached in `work/labels/` (Laya and Ollama chunks too, as `laya_0000.json`, `ollama_0000.json`) so runs resume; changing the folders or sample size invalidates that cache.
+- **Label merge order**: `work/overrides.json` (from **Move to**) beats everything; Jev wins at confidence ≥ 0.7 or where Claude gave nothing; otherwise Claude. Claude batches are cached in `work/labels/` (Laya and Ollama chunks too, named after the model, as `laya-default_0000.json`, `ollama-qwen2.5vl-3b_0000.json`) so runs resume; changing the folders or sample size invalidates that cache, and changing `LAYA_MODEL` or `OLLAMA_MODEL` starts fresh chunks.
 - **Re-sorting** deletes only files listed in the previous run's own `sorted.csv`, never anything else in the destination.
 - **Server** (`photosorter/api/`): FastAPI, one job at a time via `JobRunner` in `photosorter/jobs.py` (daemon thread, cooperative cancel, talks to HTTP only through events). `/api/events` is SSE with per-tab bounded queues and throttled progress.
 - **Security checks you must keep**: binds `127.0.0.1`; Host header check on every request (DNS rebinding); Origin check on every mutating request; record/file/move routes require the file's sha256 alongside its id (ids are inventory positions and go stale after a rescan); paths are resolved and contained before opening.
 - **Dashboard** (`web/src/`): `state/` is a pure reducer with modes loading/setup/running/done; `hooks/useJobEvents` follows SSE, reconnects after 900 ms, falls back to polling `/api/state`; `api/` tells 409 from 400 by status, never by message text; `styles/tokens.css` is copied byte for byte from the reference.
-- `BUILD-TEST-LEDGER.md` records what has and has not been run. Nothing has been verified on real hardware yet.
+- `BUILD-TEST-LEDGER.md` records what has and has not been run. Laya has had one real CPU run on Windows; everything else is still unverified on real hardware.
