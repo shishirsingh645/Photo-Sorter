@@ -11,7 +11,7 @@ A modernized, cross-platform replica of [claude-photo-sorter](https://github.com
 
 ## Status
 
-The command-line engine, the server and the dashboard are all written. **Nothing has been verified on real hardware yet**, Windows included: every platform behaviour is written but not run. The automated test suites do pass (391 Python and 219 dashboard tests), but they use fakes for the operating system, so they say nothing about the folder picker or the file manager. [`docs/platform-support.md`](docs/platform-support.md) lists each platform-specific behaviour (folder picker, copy, show in Explorer, and so on) with what to check and what the result should be. [`BUILD-TEST-LEDGER.md`](BUILD-TEST-LEDGER.md) records what has and has not been run.
+The command-line engine, the server and the dashboard are all written. **Nothing has been verified on real hardware yet**, Windows included: every platform behaviour is written but not run. The automated test suites do pass (443 Python and 227 dashboard tests), but they use fakes for the operating system, so they say nothing about the folder picker or the file manager. [`docs/platform-support.md`](docs/platform-support.md) lists each platform-specific behaviour (folder picker, copy, show in Explorer, and so on) with what to check and what the result should be. [`BUILD-TEST-LEDGER.md`](BUILD-TEST-LEDGER.md) records what has and has not been run.
 
 ## Install and run
 
@@ -88,6 +88,8 @@ Under **Advanced**, "Who looks at the photos" has four options. The pick is reme
 | Setup | Nothing | `pip install -e ".[laya]"` (about 1 GB; the first sort also downloads the reader) | Install the Ollama app, then `ollama pull qwen2.5vl:3b` (a few GB) | Put `JEV_KEY=your-key` in a `.env` file in this folder |
 | Speed | Batches of about 90 files | About 0.7 s a photo on a CPU, after about 7 s to load | Depends on your computer and the model | One call per file |
 | Photos leave your computer | Previews go to Claude Code | No | No | Previews go to TypeSafe |
+
+Laya is new here and still being checked: with its default small model it sends many photos to the catch-all folder. Try 200 random files first.
 
 Laya and Ollama only look at the small previews the scan already made, never your originals. A photo they are unsure about goes to the last folder of its kind (the catch-all).
 
@@ -240,7 +242,7 @@ cd web && npm test        # the dashboard
 cd web && npx tsc --noEmit
 ```
 
-At the last run on `main`, `pytest` reported 391 passed and 3 skipped, `npm test` reported 219 passed, and the type check was clean.
+At the last run on `main`, `pytest` reported 443 passed and 3 skipped, `npm test` reported 227 passed, and the type check was clean.
 
 Passing tests do not cover everything. The folder picker, "Show in File Explorer", "Open sorted folder", a destination on another drive, and non-ASCII filenames have never been exercised on real hardware, on any platform. `docs/platform-support.md` lists each one with what to do and what to expect. The 20-row visual parity check against the reference dashboard has not been done either. `BUILD-TEST-LEDGER.md` records what has and has not been run.
 
