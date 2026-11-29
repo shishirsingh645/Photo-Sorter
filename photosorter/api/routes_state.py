@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import time
 from typing import Protocol
 
 from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
 
 from photosorter.api.schemas import AppState, CategoryOut, JobState, SettingsIn, StepFlags
 from photosorter.config import Paths, read_json, write_json
@@ -24,6 +26,29 @@ class StateSource(Protocol):
     """What /api/state needs from the job runner."""
 
     def state(self) -> JobState: ...
+
+
+#: Seconds a state call reuses the last Ollama answer: on Windows a closed port costs the whole probe timeout.
+OLLAMA_CACHE_SECONDS = 5.0
+_ollama_cache: tuple[float, tuple[bool, bool]] | None = None
+
+
+def _reset_ollama_cache() -> None:
+    global _ollama_cache
+    _ollama_cache = None
+
+
+def _cached_ollama_status() -> tuple[bool, bool]:
+    """For the page only. Starting a sort probes afresh, so a stale answer never blocks or allows a run."""
+    global _ollama_cache
+    now = time.monotonic()
+    if _ollama_cache is None or now - _ollama_cache[0] >= OLLAMA_CACHE_SECONDS:
+        try:
+            status = ollama_status(timeout=0.15)
+        except LabelerUnavailable:  # OLLAMA_HOST points off this computer: report it as not running
+            status = (False, False)
+        _ollama_cache = (now, status)
+    return _ollama_cache[1]
 
 
 def _only(value, kind: type):
@@ -48,10 +73,7 @@ def build_state(paths: Paths, runner: StateSource | None) -> AppState:
         job = runner.state() if runner is not None else JobState()
     except Exception:  # the fallback endpoint must stay up even when the runner is not
         job = JobState()
-    try:
-        ollama_running, ollama_model_ready = ollama_status()
-    except LabelerUnavailable:  # OLLAMA_HOST points off this computer: report it as not running
-        ollama_running = ollama_model_ready = False
+    ollama_running, ollama_model_ready = _cached_ollama_status()
     return AppState(
         categories=[CategoryOut(**c.to_dict()) for c in cats],
         source=_only(source.get("path"), str),
@@ -90,10 +112,19 @@ def get_state(request: Request) -> AppState:
 
 
 @router.post("/api/settings", response_model=AppState)
-def save_settings(body: SettingsIn, request: Request) -> AppState:
+def save_settings(body: SettingsIn, request: Request) -> AppState | JSONResponse:
     """Remember the default labeller. Other keys already in the file are kept."""
     paths: Paths = request.app.state.paths
     saved = read_json(paths.settings_file, {})
     saved = saved if isinstance(saved, dict) else {}
-    write_json(paths.settings_file, {**saved, "labeler": body.labeler})
+    try:
+        write_json(paths.settings_file, {**saved, "labeler": body.labeler})
+    except OSError as e:  # the same 400 shape the job routes use for refusals
+        return JSONResponse(
+            {
+                "error": f"The default labeller could not be saved ({e}). Check that the disk has space and "
+                "the work folder is not locked, then try again."
+            },
+            400,
+        )
     return build_state(paths, request.app.state.runner)

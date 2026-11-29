@@ -28,4 +28,7 @@ def client(paths: Paths) -> TestClient:
 @pytest.fixture(autouse=True)
 def _no_real_ollama(monkeypatch):
     """State asks Ollama whether it is up; tests must never make that call for real."""
-    monkeypatch.setattr("photosorter.api.routes_state.ollama_status", lambda: (False, False))
+    from photosorter.api.routes_state import _reset_ollama_cache
+
+    _reset_ollama_cache()
+    monkeypatch.setattr("photosorter.api.routes_state.ollama_status", lambda timeout=None: (False, False))

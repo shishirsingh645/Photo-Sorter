@@ -129,7 +129,7 @@ def test_settings_rejects_stub_and_foreign_origin(client):
 
 def test_state_reports_local_labellers(client, monkeypatch):
     monkeypatch.setattr("photosorter.api.routes_state.laya_installed", lambda: True)
-    monkeypatch.setattr("photosorter.api.routes_state.ollama_status", lambda: (True, False))
+    monkeypatch.setattr("photosorter.api.routes_state.ollama_status", lambda timeout=None: (True, False))
     monkeypatch.setattr("photosorter.api.routes_state.ollama_model", lambda: "m:1")
     s = client.get("/api/state").json()
     assert s["default_labeler"] == "claude"
@@ -140,9 +140,38 @@ def test_state_reports_local_labellers(client, monkeypatch):
 def test_state_survives_a_remote_ollama_host(client, monkeypatch):
     from photosorter.core.labelers.base import LabelerUnavailable
 
-    def boom():
+    def boom(timeout=None):
         raise LabelerUnavailable("remote")
 
     monkeypatch.setattr("photosorter.api.routes_state.ollama_status", boom)
     s = client.get("/api/state").json()
     assert s["ollama_running"] is False and s["ollama_model_ready"] is False
+
+
+def test_state_asks_ollama_once_every_few_seconds(client, monkeypatch):
+    from photosorter.api import routes_state
+
+    calls = []
+
+    def status(timeout=None):
+        calls.append(timeout)
+        return True, True
+
+    monkeypatch.setattr(routes_state, "ollama_status", status)
+    client.get("/api/state")
+    assert client.get("/api/state").json()["ollama_running"] is True
+    assert calls == [0.15]  # short probe, and the second state call used the cached answer
+    now = routes_state.time.monotonic()
+    monkeypatch.setattr(routes_state.time, "monotonic", lambda: now + 6)
+    client.get("/api/state")
+    assert len(calls) == 2  # stale after 5 s
+
+
+def test_settings_write_failure_is_a_plain_400(client, monkeypatch):
+    def boom(*a, **k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr("photosorter.api.routes_state.write_json", boom)
+    r = client.post("/api/settings", json={"labeler": "laya"})
+    assert r.status_code == 400
+    assert r.json()["error"].startswith("The default labeller could not be saved (disk full).")
