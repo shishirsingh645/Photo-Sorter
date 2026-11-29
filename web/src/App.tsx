@@ -14,7 +14,6 @@ import type { FolderCategory } from "./components/FolderCard"
 import { FoldersDialog } from "./components/FoldersDialog"
 import { KpiRow } from "./components/KpiRow"
 import layers from "./components/Layers.module.css"
-import { PaidConfirm } from "./components/PaidConfirm"
 import { overallProgress } from "./components/progress"
 import { RunCard } from "./components/RunCard"
 import { SetupCard } from "./components/SetupCard"
@@ -109,7 +108,6 @@ export function App() {
   const [savedCats, setSavedCats] = useState<AppState["categories"] | null>(null)
   const [runInfo, setRunInfo] = useState({ files: 0, bytes: 0 })
   const [dialog, setDialog] = useState<Dialog>(null)
-  const [paid, setPaid] = useState<{ files: number; resolve: (spend: boolean) => void } | null>(null)
   const [toast, setToast] = useState({ text: "", on: false })
   // A sort that has just ended in this page keeps showing the run card until its last file has landed.
   const [finishing, setFinishing] = useState(false)
@@ -455,18 +453,13 @@ export function App() {
   }, [rmode, app])
 
   // ---- starting, stopping, starting over ---------------------------------------------------------------
-  const confirmPaid = (files: number) => new Promise<boolean>((resolve) => setPaid({ files, resolve }))
   async function startSorting() {
     if (!app || !pick.source || !pick.dest) return
     const files = pick.peek ? pick.peek.photos + pick.peek.videos : 0
-    if (labeler === "jev") {
-      if (!app.jev_key) return showToast("Add JEV_KEY=your-key to a .env file in this folder to use Jev.")
-      if (!(await confirmPaid(Math.min(files, sample ? 200 : files)))) return // a paid run waits for a yes (app.js 479-482)
-    }
     const block = await localProblem()
     if (block) return showToast(block)
     if (labeler === "claude" && app.claude_cli === false)
-      return showToast("Claude Code isn't installed on this computer. Install it, or pick Jev under Advanced.")
+      return showToast("Claude Code isn't installed on this computer. Install it, or pick Laya or Ollama under Advanced.")
     try {
       const next = await api.sort({ source: pick.source, dest: pick.dest, labeler, limit: sample ? 200 : 0 })
       setRunInfo({
@@ -690,15 +683,6 @@ export function App() {
           demo={opts.demo}
           onMoved={moved}
           onClose={() => setDialog(null)}
-        />
-      )}
-      {paid && (
-        <PaidConfirm
-          files={paid.files}
-          onResolve={(spend) => {
-            paid.resolve(spend)
-            setPaid(null)
-          }}
         />
       )}
     </>

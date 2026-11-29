@@ -79,13 +79,17 @@ def make_labeler(name: str) -> Labeler:
 
 
 def read_default_labeler(paths: Paths) -> str:
-    """The labeller saved in work/settings.json. Never raises: anything unusable is Claude."""
+    """The labeller saved in work/settings.json. Never raises: anything unusable is Claude.
+
+    A saved "jev" (from an older version) is Claude too: Jev only reads work/jev.json and must be asked for
+    with --labeler jev, never picked up as a default.
+    """
     try:
         saved = read_json(paths.settings_file)
     except (OSError, ValueError):
         return "claude"
     name = saved.get("labeler") if isinstance(saved, dict) else None
-    return name if name in LABELER_NAMES else "claude"
+    return name if name in LABELER_NAMES and name != "jev" else "claude"
 
 
 def resolve_labeler(paths: Paths, name: str | None) -> str:

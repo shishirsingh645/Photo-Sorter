@@ -286,8 +286,6 @@ export interface components {
              */
             bytes: number;
             steps: components["schemas"]["StepFlags"];
-            /** Jev Key */
-            jev_key: boolean;
             /** Claude Cli */
             claude_cli: boolean;
             /**
@@ -455,7 +453,7 @@ export interface components {
             /** Dest */
             dest?: string | null;
             /** Labeler */
-            labeler?: ("claude" | "laya" | "ollama" | "jev" | "stub") | null;
+            labeler?: ("claude" | "laya" | "ollama" | "stub") | null;
             /**
              * Limit
              * @default 0
@@ -468,7 +466,7 @@ export interface components {
              * Labeler
              * @enum {string}
              */
-            labeler: "claude" | "laya" | "ollama" | "jev";
+            labeler: "claude" | "laya" | "ollama";
         };
         /** SortIn */
         SortIn: {
@@ -477,7 +475,7 @@ export interface components {
             /** Dest */
             dest: string;
             /** Labeler */
-            labeler?: ("claude" | "laya" | "ollama" | "jev" | "stub") | null;
+            labeler?: ("claude" | "laya" | "ollama" | "stub") | null;
             /**
              * Limit
              * @default 0

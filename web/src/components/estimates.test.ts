@@ -15,7 +15,7 @@ describe("estimates", () => {
   it("estimates the local labellers per file", () => {
     expect(phaseEstimates(100, 0, true, "ollama").label).toBe(160)
     expect(phaseEstimates(100, 0, true, "laya").label).toBe(70)
-    expect(phaseEstimates(100, 0, true, "jev").label).toBe(phaseEstimates(100, 0).label)
+    expect(phaseEstimates(100, 0, true, "stub").label).toBe(phaseEstimates(100, 0).label)
   })
 
   it("pins the batch divisors through the label step", () => {

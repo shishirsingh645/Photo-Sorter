@@ -9,7 +9,7 @@ This repo sorts a camera roll into folders, finds duplicates, and shows it all o
 ## Ground rules (never break these)
 
 1. **Never move, rename or delete the user's original photos.** The tool only reads them and makes sorted copies. If they want duplicates deleted, show them `duplicates.csv` (written into the sorted folder) and let them do it.
-2. **Ask before anything that costs money.** Jev (TypeSafe) is billed per file, about 980 tokens each. Tell them the number of files and the token estimate, and wait for a yes. The dashboard asks the same question itself before a Jev run.
+2. **Ask before anything that costs money.** Say what it is, how many files and roughly what it costs, and wait for a yes. Nothing in this app bills per file today: Claude uses their own plan, Laya and Ollama are free, and Jev only reads answers already in `work/jev.json`.
 3. **Keep their photos private.** Never commit anything in `data/`, `demo/`, `peek/` or `work/`, or the `.env` file. `.gitignore` covers them; do not work around it, and check `git status` before every commit.
 4. One question at a time, with numbered options they can answer with a number.
 
@@ -44,7 +44,7 @@ If they do not have an export yet, explain:
 
 1. Scan: inventory, sha256, 256px previews plus 72px copies for the animation (skipped if the same folder was already scanned).
 2. Duplicates: identical files and look-alikes (bursts, re-saved screenshots).
-3. Labels: runs `claude -p` in the background, 4 at a time, about 90 files per call, using the person's own Claude plan. Under **Advanced**, "Who looks at the photos" lets them pick Laya or Ollama (free, on their computer, they look only at the 256px previews and send nothing off it) or Jev (paid). The pick is remembered in `work/settings.json`.
+3. Labels: runs `claude -p` in the background, 4 at a time, about 90 files per call, using the person's own Claude plan. Under **Advanced**, "Who looks at the photos" lets them pick Laya or Ollama (free, on their computer, they look only at the 256px previews and send nothing off it). Jev is not offered there. The pick is remembered in `work/settings.json`.
 4. Build folders: copies into `<their folder> (sorted)` or wherever they chose.
 
 Photos fly into their folders as labels come in. After sorting: **Sort with Claude** (or Space) replays the animation, **New sort** picks new folders, clicking a folder browses it, and a photo can be moved to another folder from the full-size view.
@@ -61,7 +61,7 @@ Address options: `?demo` shows a fake camera roll (run `photo-sorter demo` first
 | Labels (Claude) | `photo-sorter label` |
 | Labels (Laya, free) | `photo-sorter label --labeler laya` |
 | Labels (Ollama, free) | `photo-sorter label --labeler ollama` |
-| Labels (Jev, paid) | `photo-sorter label --labeler jev` (ask first, see rule 2) |
+| Labels (Jev, command line only) | `photo-sorter label --labeler jev` (reads answers already in `work/jev.json`; no key, nothing billed here) |
 | Build folders | `photo-sorter apply "<output folder>"` |
 | Everything | `photo-sorter sort "<photos folder>" --dest "<output folder>" [--limit 200] [--labeler laya]` (or `claude`, `ollama`, `jev`) |
 | Fake camera roll | `photo-sorter demo` |
@@ -76,7 +76,7 @@ The open dashboard refreshes itself when these run.
 ## If something breaks
 
 - Port 8765 busy: `photo-sorter serve --port 8766`.
-- "claude command not found" during sorting: Claude Code is not on PATH for the server. Restart `photo-sorter serve` from a terminal where `claude` works, or pick Jev under Advanced.
+- "claude command not found" during sorting: Claude Code is not on PATH for the server. Restart `photo-sorter serve` from a terminal where `claude` works, or pick Laya or Ollama under Advanced.
 - Laya says it is not installed: `Laya is not installed. In this folder run: pip install -e ".[laya]" and then start the sort again.` Run that, then press Start sorting again.
 - Ollama says it is not running: start the Ollama app (ollama.com), then try again.
 - Ollama says it does not have the model: run `ollama pull <model>` (default `qwen2.5vl:3b`), then try again.
@@ -87,7 +87,6 @@ The open dashboard refreshes itself when these run.
 - The page says the dashboard has not been built: `web/dist/` is missing. Run `npm ci` then `npm run build` inside `web/`.
 - The **Choose folder** button says the folder window is unavailable: Python has no `tkinter` (on Debian and Ubuntu, `sudo apt install python3-tk`). The setup card still lets them type a path.
 - HEIC photos fail to open: `pip install -U pillow-heif`.
-- Jev 401: the key in `.env` is wrong.
 
 ## Working on the code
 

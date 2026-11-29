@@ -11,7 +11,6 @@ from fastapi.responses import JSONResponse
 from photosorter.api.schemas import AppState, CategoryOut, JobState, SettingsIn, StepFlags
 from photosorter.config import Paths, read_json, write_json
 from photosorter.core.categories import load_categories
-from photosorter.core.labelers import find_jev_key
 from photosorter.core.labelers.base import LabelerUnavailable
 from photosorter.core.labelers.choice import read_default_labeler
 from photosorter.core.labelers.laya import laya_installed
@@ -90,7 +89,6 @@ def build_state(paths: Paths, runner: StateSource | None) -> AppState:
             jev_labels=paths.jev_file.exists(),
             apply=bool(source.get("sorted")),
         ),
-        jev_key=find_jev_key(paths) is not None,
         claude_cli=find_claude() is not None,
         overrides=len(overrides) if isinstance(overrides, dict) else 0,
         job=job,

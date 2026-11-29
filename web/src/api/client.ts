@@ -119,7 +119,7 @@ export const getRecord = (id: number, sha: string) =>
   request<FileRecord>("GET", `/api/record/${id}?sha=${encodeURIComponent(sha)}`)
 export const sort = (args: SortArgs) => post<AppState>("/api/sort", args)
 export const run = (args: RunArgs) => post<AppState>("/api/run", args)
-export const saveSettings = (labeler: "claude" | "laya" | "ollama" | "jev") =>
+export const saveSettings = (labeler: "claude" | "laya" | "ollama") =>
   post<AppState>("/api/settings", { labeler })
 export const cancel = () => post<AppState>("/api/cancel")
 export const peek = (source: string) => post<PeekResult>("/api/peek", { source })

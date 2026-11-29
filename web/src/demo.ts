@@ -41,7 +41,6 @@ export async function loadDemoState(): Promise<AppState> {
     files: 0,
     bytes: 0,
     steps: { scan: true, dupes: true, label: true, jev_labels: false, apply: true },
-    jev_key: false,
     claude_cli: false,
     default_labeler: "claude",
     laya_installed: false,

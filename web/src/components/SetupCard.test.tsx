@@ -18,7 +18,7 @@ const state = (over: Partial<AppState> = {}): AppState =>
     categories: [cat("people", "People"), cat("other", "Other"), cat("clips", "Clips", "video"), cat("misc-video", "Misc video", "video")],
     source: null, limit: null, sorted: null, files: 0, bytes: 0,
     steps: { scan: false, dupes: false, label: false, jev_labels: false, apply: false },
-    jev_key: false, claude_cli: true, overrides: 0,
+    claude_cli: true, overrides: 0,
     default_labeler: "claude", laya_installed: true, ollama_running: true, ollama_model: "qwen2.5vl", ollama_model_ready: true,
     job: { running: false, done: 0, total: 0 },
     platform: "win32", file_manager: "Explorer", picker_available: true, picker_reason: "",
@@ -107,9 +107,9 @@ describe("SetupCard", () => {
   })
 
   it("starts once both are chosen, and takes the labeller and sample from its props", () => {
-    const { onStart } = show(state({ jev_key: true }), both, { labeler: "jev", sample: true })
+    const { onStart } = show(state(), both, { labeler: "laya", sample: true })
     fireEvent.click(screen.getByRole("button", { name: /advanced/i }))
-    expect(screen.getByRole("radio", { name: /jev/i })).toBeChecked()
+    expect(screen.getByRole("radio", { name: /laya/i })).toBeChecked()
     expect(screen.getByRole("checkbox")).toBeChecked()
     fireEvent.click(screen.getByRole("button", { name: /start sorting/i }))
     expect(onStart).toHaveBeenCalledTimes(1)
@@ -118,17 +118,20 @@ describe("SetupCard", () => {
   it("reports a labeller or sample change to its parent", () => {
     const { onLabeler, onSample } = show(state(), both)
     fireEvent.click(screen.getByRole("button", { name: /advanced/i }))
-    fireEvent.click(screen.getByRole("radio", { name: /jev/i }))
-    expect(onLabeler).toHaveBeenCalledWith("jev")
+    fireEvent.click(screen.getByRole("radio", { name: /laya/i }))
+    expect(onLabeler).toHaveBeenCalledWith("laya")
     fireEvent.click(screen.getByRole("checkbox"))
     expect(onSample).toHaveBeenCalledWith(true)
   })
 
-  it("offers four labellers with two FREE badges, and reports Ollama", () => {
+  it("offers exactly Claude, Laya and Ollama with two FREE badges and no PAID one, and reports Ollama", () => {
     const { onLabeler } = show(state({ laya_installed: false }), both)
     fireEvent.click(screen.getByRole("button", { name: /advanced/i }))
-    expect(screen.getAllByRole("radio")).toHaveLength(4)
+    expect(screen.getAllByRole("radio")).toHaveLength(3)
+    for (const name of [/claude/i, /laya/i, /ollama/i]) expect(screen.getByRole("radio", { name })).toBeInTheDocument()
+    expect(screen.queryByRole("radio", { name: /jev/i })).toBeNull()
     expect(screen.getAllByText("FREE")).toHaveLength(2)
+    expect(screen.queryByText("PAID")).toBeNull()
     expect(screen.getByText('Install it first: pip install -e ".[laya]"')).toBeInTheDocument()
     fireEvent.click(screen.getByRole("radio", { name: /ollama/i }))
     expect(onLabeler).toHaveBeenCalledWith("ollama")
@@ -160,7 +163,7 @@ describe("SetupCard", () => {
     expect(onStart).not.toHaveBeenCalled()
     expect(screen.getByRole("alert")).toHaveTextContent(/not installed|isn.t installed/)
     fireEvent.click(screen.getByRole("button", { name: /advanced/i }))
-    fireEvent.click(screen.getByRole("radio", { name: /jev/i }))
+    fireEvent.click(screen.getByRole("radio", { name: /laya/i }))
     expect(screen.queryByRole("alert")).toBeNull()
   })
 
@@ -203,13 +206,6 @@ describe("SetupCard", () => {
     const sent = vi.mocked(client.saveCategories).mock.calls[0][0]
     expect(sent.map((c) => c.key)).toEqual(["people", "other", "clips", "drone-shots", "misc-video"])
     expect(sent[3]).toMatchObject({ kind: "video", label: "Drone Shots!", emoji: "🎬", rule: "Drone Shots!" })
-  })
-
-  it("shows the PAID badge and token estimate for Jev", () => {
-    show(state({ jev_key: true }), { ...both, peek: peek({ photos: 1000, videos: 0 }) })
-    fireEvent.click(screen.getByRole("button", { name: /advanced/i }))
-    expect(screen.getByText("PAID")).toBeInTheDocument()
-    expect(screen.getByText(/about 980,000 tokens/)).toBeInTheDocument()
   })
 
   it("applies the picked folder, and says nothing when the window is simply closed", async () => {
