@@ -141,6 +141,9 @@ def _check_label(cat: Category) -> None:
         raise HTTPException(400, str(e)) from e
 
 
+FOLDERS_BUSY = "A sort is running. Stop it, or wait for it to finish, before changing the folders."
+
+
 class CategoriesIn(BaseModel):
     categories: list[CategoryIn]
 
@@ -174,6 +177,10 @@ def set_categories(body: CategoriesIn, request: Request) -> dict:
     stored = read_marker(paths)
     untrusted = stored is not None and paths.categories_file.exists() and stored != categories_fingerprint(paths)
     changed = [c.to_dict() for c in load_categories(paths)] != [c.to_dict() for c in cats]
+    runner = request.app.state.runner
+    # The running labeller keeps writing answers for the old folders into the cache this would clear and restamp.
+    if changed and runner is not None and runner.state().running:
+        raise HTTPException(409, FOLDERS_BUSY)
     try:
         # Cleared on a real difference whether or not a marker exists (the route knows the list changed).
         # An identical re-save keeps the cache: a page may well POST the whole list on every dialog close.

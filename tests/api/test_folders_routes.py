@@ -487,3 +487,47 @@ def test_move_leaves_a_damaged_labels_file_alone_but_still_saves_the_move(client
     assert client.post("/api/move", json={"id": 1, "key": "food", "sha": "any"}).status_code == 200
     assert json.loads(paths.overrides_file.read_text(encoding="utf-8")) == {"1": "food"}
     assert paths.labels_file.read_text(encoding="utf-8") == "{broken"
+
+
+# ---- /api/categories while a sort runs ----
+
+class _Runner:
+    def __init__(self, running):
+        self.running = running
+
+    def state(self):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(running=self.running)
+
+
+def _with_cache(paths):
+    paths.labels.mkdir(parents=True, exist_ok=True)
+    (paths.labels / "batch_0.json").write_text("{}", encoding="utf-8")
+
+
+def test_folder_change_refused_while_running(client, paths):
+    from photosorter.api.routes_folders import FOLDERS_BUSY
+
+    client.app.state.runner = _Runner(True)
+    _with_cache(paths)
+    before = paths.categories_file.read_bytes()
+    r = client.post("/api/categories", json={"categories": _cats(paths) + [_cat("brand_new")]})
+    assert r.status_code == 409 and r.json()["detail"] == FOLDERS_BUSY
+    assert FOLDERS_BUSY == "A sort is running. Stop it, or wait for it to finish, before changing the folders."
+    assert paths.categories_file.read_bytes() == before
+    assert (paths.labels / "batch_0.json").exists()
+
+
+def test_identical_resave_allowed_while_running(client, paths):
+    client.app.state.runner = _Runner(True)
+    _with_cache(paths)
+    assert client.post("/api/categories", json={"categories": _cats(paths)}).status_code == 200
+    assert (paths.labels / "batch_0.json").exists()
+
+
+def test_folder_change_allowed_when_idle(client, paths):
+    client.app.state.runner = _Runner(False)
+    _with_cache(paths)
+    assert client.post("/api/categories", json={"categories": _cats(paths) + [_cat("brand_new")]}).status_code == 200
+    assert not (paths.labels / "batch_0.json").exists()
