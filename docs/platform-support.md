@@ -28,6 +28,9 @@ Spec references are to `docs/superpowers/specs/2026-11-21-photo-sorter-modernize
 | 9 | Destination on another drive | Brief Step 2 | Written, not yet verified | Not in brief | Not in brief | No |
 | 10 | Devanagari and emoji filenames through scan, label and copy | Brief Step 2 | Written, not yet verified | Written, not yet verified | Written, not yet verified | Partial |
 | 11 | App runs without `PYTHONUTF8=1` | Brief Step 2, spec §5 and §8.4 item 1 | Written, not yet verified | Written, not yet verified | Written, not yet verified | No |
+| 12 | Laya labeller on CPU | Local labellers plan, Task 6 | Partly run (2026-11-30): one-photo checks and one 50-photo sort, poor sorting quality, see row details | Written, not yet verified | Written, not yet verified | Yes, fakes only |
+| 13 | Ollama labeller | Local labellers plan, Task 6 | Written, not yet verified (Ollama installed, no model pulled) | Written, not yet verified | Written, not yet verified | Yes, fakes only |
+| 14 | First-run download behind a proxy | Local labellers plan, Task 6 | Written, not yet verified | Written, not yet verified | Written, not yet verified | No |
 
 Row 9 is a Windows check from the brief. The macOS and Linux cells are marked "Not in brief" because the brief does not ask for them. They are not claimed as working.
 
@@ -103,6 +106,27 @@ Each row gives the code's behaviour as read from the source, the unit-test evide
 - **Code:** explicit `encoding="utf-8"` everywhere text is read or written (row 5). `photosorter/picker.py` calls `sys.stdout.reconfigure(encoding="utf-8")` in the child process. `photosorter/picker.py`'s `choose_folder` passes `encoding="utf-8"` to the child.
 - **Unit-test evidence:** `tests/test_config.py` documents the intent in its docstring. Its test does not remove `PYTHONUTF8` from the environment, so passing it proves nothing about the variable. **No test runs the app with `PYTHONUTF8` unset in a controlled way.**
 - **To verify (Windows):** in a new PowerShell session where `PYTHONUTF8` is not set (`echo $env:PYTHONUTF8` prints nothing), start the app with `python -m photosorter serve`. Expected: it starts without a `UnicodeDecodeError`; the setup card loads; a sort with emoji folder names (from `categories.json`) completes.
+
+### 12. Laya labeller on CPU
+
+- **Code:** `photosorter/core/labelers/laya.py`, run through the shared per-file loop in `perfile.py`. It reads only the 256px previews in `data/thumbs/`. `LAYA_MODEL` picks the reader.
+- **Run so far (2026-11-30, Windows 11 Home, CPU only, one machine):** `pip install -e ".[laya]"` pulled laya 0.5.7, vegaml 0.20.2, torch 2.15.0 (CPU) and torchvision 0.29.2, about 1 GB on disk. The first sort downloaded the reader; building the model took about 3 minutes the first time, download included. The first photo then took about 7 s while the reader loaded, and later photos about 0.7 s each. A test screenshot went to the right folder with high confidence. A picture Laya was unsure about was left out, so it went to the catch-all folder. Laya printed a "torch threads" note and Hugging Face printed a Windows symlink warning on first download; both are harmless. The 50-photo run is recorded in `BUILD-TEST-LEDGER.md`.
+- **50-photo run (2026-11-30, synthetic images):** the pipeline finished in 101 s and kept the originals untouched, but Laya abstained on every photo, so all 50 went to the catch-all folder. Real photos and `LAYA_MODEL=4b` are untested.
+- **Not yet checked:** macOS and Linux, a GPU, and the dashboard's Laya option in a real browser.
+- **To verify:** run `photo-sorter sort "<folder>" --dest "<out>" --labeler laya --limit 50`. Expected: it finishes, `sorted.csv` exists, the originals are unchanged by hash, and stopping then starting again does not redo finished chunks (`work/labels/laya-*_*.json` keep their file times).
+
+### 13. Ollama labeller
+
+- **Code:** `photosorter/core/labelers/ollama.py`, same shared loop. It only talks to `OLLAMA_HOST` (default `http://127.0.0.1:11434`) and refuses any other host, and it ignores system proxies on purpose, so photos go only to this computer. That also means Ollama behind a corporate proxy is bypassed, not routed through it.
+- **Not run for real.** Ollama is installed on the test machine but has no vision model, and pulling one needs the owner's yes.
+- **To verify:** run `ollama pull qwen2.5vl:3b` (a few GB), then `photo-sorter sort "<folder>" --dest "<out>" --labeler ollama --limit 50`. Expected: it finishes, `sorted.csv` exists, the originals are unchanged. With the Ollama app stopped, Start must say "Ollama is not running" and no scan may start.
+- **Fixed:** `/api/state` used to take about 0.5 s longer on Windows when Ollama is not installed. It now probes with a 0.15 s timeout and reuses the answer for 5 s; starting a sort still probes afresh. Not yet re-measured on real hardware.
+
+### 14. First-run download behind a proxy
+
+- **Code:** Laya's reader is downloaded from Hugging Face on the first sort, by Laya's own code. Photo Sorter does not control it.
+- **Not run.** Nothing has tried a first download behind a proxy or without internet.
+- **To verify:** on a network that needs a proxy, start a Laya sort for the first time. Expected: either the download works through the usual `HTTPS_PROXY` setting, or the run stops with a plain message and no scan results are lost. Record which.
 
 ## Unit tests and what they do not cover
 

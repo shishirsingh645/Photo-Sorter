@@ -4,7 +4,7 @@ import type { AppState } from "./api/client"
 import { Player } from "./anim/player"
 import type { Sphere } from "./anim/sphere"
 import styles from "./App.module.css"
-import type { Labeler } from "./components/AdvancedPanel"
+import { asLabeler, localBlock, type Labeler } from "./components/AdvancedPanel"
 import { Board } from "./components/Board"
 import type { BoardCard, BoardHandle } from "./components/Board"
 import { BrowseDialog } from "./components/BrowseDialog"
@@ -80,6 +80,32 @@ export function App() {
   const [pick, setPick] = useState<Picked>(NO_PICK)
   const [labeler, setLabeler] = useState<Labeler>("claude")
   const [sample, setSample] = useState(false)
+  const seeded = useRef(false)
+  useEffect(() => {
+    // The saved default seeds the choice once; later refreshes must not overwrite a pick.
+    if (!app || seeded.current) return
+    seeded.current = true
+    setLabeler(asLabeler(app.default_labeler))
+  }, [app])
+  const pickLabeler = (l: Labeler) => {
+    setLabeler(l)
+    api.saveSettings(l).then((next) => dispatch({ type: "state", state: next }), () => {}) // the run still uses the pick if saving fails
+  }
+  // The latest state, also between a refetch and the render it causes, so the card's check and startSorting's share one fetch.
+  const appNow = useRef(app)
+  appNow.current = app
+  /** The local labeller's problem, if any. The page's state can be old (Ollama started since), so a block is checked again. */
+  async function localProblem(): Promise<string> {
+    if (!appNow.current || !localBlock(labeler, appNow.current)) return ""
+    try {
+      const next = await api.getState()
+      appNow.current = next
+      dispatch({ type: "state", state: next })
+      return localBlock(labeler, next)
+    } catch {
+      return localBlock(labeler, appNow.current)
+    }
+  }
   const [savedCats, setSavedCats] = useState<AppState["categories"] | null>(null)
   const [runInfo, setRunInfo] = useState({ files: 0, bytes: 0 })
   const [dialog, setDialog] = useState<Dialog>(null)
@@ -437,6 +463,8 @@ export function App() {
       if (!app.jev_key) return showToast("Add JEV_KEY=your-key to a .env file in this folder to use Jev.")
       if (!(await confirmPaid(Math.min(files, sample ? 200 : files)))) return // a paid run waits for a yes (app.js 479-482)
     }
+    const block = await localProblem()
+    if (block) return showToast(block)
     if (labeler === "claude" && app.claude_cli === false)
       return showToast("Claude Code isn't installed on this computer. Install it, or pick Jev under Advanced.")
     try {
@@ -525,8 +553,8 @@ export function App() {
   // ---- what the page shows -----------------------------------------------------------------------------
   const L = player.landings
   const estimates = useMemo(
-    () => ({ ...phaseEstimates(runInfo.files, runInfo.bytes, (job.phases ?? []).includes("scan")) }),
-    [runInfo, job.phases],
+    () => ({ ...phaseEstimates(runInfo.files, runInfo.bytes, (job.phases ?? []).includes("scan"), labeler) }),
+    [runInfo, job.phases, labeler],
   )
   const totalBytes = useMemo(() => items.reduce((s, r) => s + r.bytes, 0), [items])
   const previews = useMemo(
@@ -604,10 +632,11 @@ export function App() {
                   onChoose={(key, path) => void choose(key, path)}
                   labeler={labeler}
                   sample={sample}
-                  onLabeler={setLabeler}
+                  onLabeler={pickLabeler}
                   onSample={setSample}
                   onCategoriesSaved={setSavedCats}
                   onStart={() => void startSorting()}
+                  checkLocal={localProblem}
                 />
               </div>
             )}

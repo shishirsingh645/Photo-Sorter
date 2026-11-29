@@ -11,11 +11,11 @@ A modernized, cross-platform replica of [claude-photo-sorter](https://github.com
 
 ## Status
 
-The command-line engine, the server and the dashboard are all written. **Nothing has been verified on real hardware yet**, Windows included: every platform behaviour is written but not run. The automated test suites do pass (391 Python and 219 dashboard tests), but they use fakes for the operating system, so they say nothing about the folder picker or the file manager. [`docs/platform-support.md`](docs/platform-support.md) lists each platform-specific behaviour (folder picker, copy, show in Explorer, and so on) with what to check and what the result should be. [`BUILD-TEST-LEDGER.md`](BUILD-TEST-LEDGER.md) records what has and has not been run.
+The command-line engine, the server and the dashboard are all written. **Almost nothing has been verified on real hardware yet.** Laya has had one real CPU run on Windows (see [`BUILD-TEST-LEDGER.md`](BUILD-TEST-LEDGER.md)); every other platform behaviour is written but not run. The automated test suites do pass (458 Python and 231 dashboard tests), but they use fakes for the operating system, so they say nothing about the folder picker or the file manager. [`docs/platform-support.md`](docs/platform-support.md) lists each platform-specific behaviour (folder picker, copy, show in Explorer, and so on) with what to check and what the result should be. [`BUILD-TEST-LEDGER.md`](BUILD-TEST-LEDGER.md) records what has and has not been run.
 
 ## Install and run
 
-You need **Python 3.11 or newer**. To label with Claude you also need [Claude Code](https://claude.com/claude-code) installed and signed in (the labeller runs `claude -p` and uses your own Claude plan; no API key). **ffmpeg** is optional: without it, videos get plain grey previews.
+You need **Python 3.11 or newer**. To label with Claude you also need [Claude Code](https://claude.com/claude-code) installed and signed in (the labeller runs `claude -p` and uses your own Claude plan; no API key). To label for free on your own computer instead, see [Who labels your photos](#who-labels-your-photos). **ffmpeg** is optional: without it, videos get plain grey previews.
 
 You do **not** need Node. The built dashboard is committed in `web/dist/`.
 
@@ -70,20 +70,37 @@ On Debian and Ubuntu, `sudo apt install python3-tk` enables the **Choose folder*
 |---|---|
 | **Sort with Claude** (top bar) | Before sorting: asks for anything missing, then starts. After sorting: replays the animation. |
 | **New sort** | Pick a new photos folder and a new place for the copies. |
-| **Advanced** (setup card) | See the folders that will be made, remove any, or press **+** to add your own. Choose Claude or Jev. Try 200 random files first. |
+| **Advanced** (setup card) | See the folders that will be made, remove any, or press **+** to add your own. Choose who looks at the photos (Claude, Laya, Ollama or Jev; your pick is remembered). Try 200 random files first. |
 | **Click a folder** | Browse everything in it. Click a photo for the full size, flip with the arrow keys, and **Move to** another folder if it is wrong. |
 | **Edit folders** | Rename folders and describe what goes in each. |
 | **Open sorted folder** | Opens the result in File Explorer, Finder or your file manager. |
 | Sun / moon | Light or dark. |
 | **Space** | Replays a finished sort. |
 
-### Claude or Jev
+### Who labels your photos
 
-| | Claude (default) | Jev (Advanced, optional) |
-|---|---|---|
-| What | Claude Code reads contact sheets of 30 previews | [TypeSafe's](https://typesafe.ai) Jev image model, one question per file |
-| Cost | Included in your Claude plan | Billed per file, about 980 tokens each. The dashboard shows an estimate and asks first |
-| Setup | Nothing | Put `JEV_KEY=your-key` in a `.env` file in this folder |
+Under **Advanced**, "Who looks at the photos" has four options. The pick is remembered for next time (it is saved in `work/settings.json`). On the command line, `--labeler claude|laya|ollama|jev` does the same, and without it the saved pick is used.
+
+| | Claude (default) | Laya (free, on your computer) | Ollama (free, on your computer) | Jev (optional) |
+|---|---|---|---|---|
+| What | Claude Code reads contact sheets of 30 previews | Laya's vision reader, one photo at a time | Any vision model you run in [Ollama](https://ollama.com), one photo at a time | [TypeSafe's](https://typesafe.ai) Jev image model, one question per file |
+| Cost | Included in your Claude plan | Free | Free | Billed per file, about 980 tokens each. The dashboard shows an estimate and asks first |
+| Setup | Nothing | `pip install -e ".[laya]"` (about 1 GB; the first sort also downloads the reader) | Install the Ollama app, then `ollama pull qwen2.5vl:3b` (a few GB) | Put `JEV_KEY=your-key` in a `.env` file in this folder |
+| Speed | Batches of about 90 files | About 0.7 s a photo on a CPU, after about 7 s to load | Depends on your computer and the model | One call per file |
+| Photos leave your computer | Previews go to Claude Code | No | No | Previews go to TypeSafe |
+
+Laya is new here and still being checked: in our one test with its default small model it sent every photo to the catch-all folder. Try 200 random files first, and look before trusting it.
+
+Laya and Ollama only look at the small previews the scan already made, never your originals. A photo they are unsure about goes to the last folder of its kind (the catch-all), and the sort log says how many that was. Changing `LAYA_MODEL` or `OLLAMA_MODEL` starts the labelling fresh instead of reusing the old model's answers.
+
+Optional settings, in your environment or in `.env`:
+
+| Setting | What it does |
+|---|---|
+| `LAYA_MODEL` | Which Laya reader to use. Leave it out for the default; for example `4b` is a bigger one. |
+| `OLLAMA_MODEL` | Which Ollama model to ask. Default `qwen2.5vl:3b`. |
+| `OLLAMA_HOST` | Where Ollama runs. Default `http://127.0.0.1:11434`. Only this computer is allowed; anything else is refused. |
+| `OLLAMA_WORKERS` | How many photos Ollama looks at at once. Default 2. |
 
 ### Address options
 
@@ -101,6 +118,7 @@ Add these to the address, for example `http://127.0.0.1:8765/?demo&auto&d=20`:
 - The dashboard only listens on `127.0.0.1`, so nothing else on your network can reach it.
 - Previews, labels and the file list stay in `data/`, `demo/`, `peek/` and `work/`, which git ignores.
 - With Claude, small previews are read by Claude Code the same way as anything else you share with it. With Jev, a 280px preview of each file goes to TypeSafe's API. Originals never leave your computer.
+- With Laya or Ollama, nothing leaves your computer at all. Photo Sorter only talks to Ollama on `127.0.0.1`, even if your computer is set to use a proxy.
 
 ## For developers
 
@@ -210,7 +228,7 @@ The server is built for a single user on a single machine.
 | Path | Holds | In git? |
 |---|---|---|
 | `data/` | Thumbnails, mini previews, the inventory, labels and duplicate groups for the current library. | no |
-| `work/` | Contact sheets, cached label batches, your overrides, optional Jev output. | no |
+| `work/` | Contact sheets, cached label batches, your overrides, your saved labeller pick (`settings.json`), optional Jev output. | no |
 | `peek/`, `demo/` | Previews from the folder you are about to sort; the fake demo library. | no |
 | `categories.json` | Your folder list. | yes |
 | `.env` | `JEV_KEY`, if you use Jev. | no |
@@ -224,7 +242,7 @@ cd web && npm test        # the dashboard
 cd web && npx tsc --noEmit
 ```
 
-At the last run on `main`, `pytest` reported 391 passed and 3 skipped, `npm test` reported 219 passed, and the type check was clean.
+At the last run on `main`, `pytest` reported 443 passed and 3 skipped, `npm test` reported 227 passed, and the type check was clean.
 
 Passing tests do not cover everything. The folder picker, "Show in File Explorer", "Open sorted folder", a destination on another drive, and non-ASCII filenames have never been exercised on real hardware, on any platform. `docs/platform-support.md` lists each one with what to do and what to expect. The 20-row visual parity check against the reference dashboard has not been done either. `BUILD-TEST-LEDGER.md` records what has and has not been run.
 

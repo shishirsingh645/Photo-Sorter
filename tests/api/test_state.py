@@ -1,6 +1,6 @@
 import pytest
 
-from photosorter.config import write_json
+from photosorter.config import read_json, write_json
 
 
 def test_state_on_an_empty_install_reports_no_steps_done(client):
@@ -106,3 +106,72 @@ def test_platform_is_one_of_the_three_names_the_page_branches_on(client, monkeyp
         assert platform_name() == name
     monkeypatch.undo()
     assert client.get("/api/state").json()["platform"] in {"windows", "darwin", "linux"}
+
+
+def test_settings_route_saves_and_state_reports(client, paths):
+    r = client.post("/api/settings", json={"labeler": "ollama"})
+    assert r.status_code == 200
+    assert r.json()["default_labeler"] == "ollama"
+    assert client.get("/api/state").json()["default_labeler"] == "ollama"
+
+
+def test_settings_keeps_other_keys(client, paths):
+    write_json(paths.settings_file, {"other": 1})
+    client.post("/api/settings", json={"labeler": "jev"})
+    assert read_json(paths.settings_file) == {"other": 1, "labeler": "jev"}
+
+
+def test_settings_rejects_stub_and_foreign_origin(client):
+    assert client.post("/api/settings", json={"labeler": "stub"}).status_code == 422
+    r = client.post("/api/settings", json={"labeler": "laya"}, headers={"Origin": "http://evil.example"})
+    assert r.status_code == 403
+
+
+def test_state_reports_local_labellers(client, monkeypatch):
+    monkeypatch.setattr("photosorter.api.routes_state.laya_installed", lambda: True)
+    monkeypatch.setattr("photosorter.api.routes_state.ollama_status", lambda timeout=None: (True, False))
+    monkeypatch.setattr("photosorter.api.routes_state.ollama_model", lambda: "m:1")
+    s = client.get("/api/state").json()
+    assert s["default_labeler"] == "claude"
+    assert s["laya_installed"] is True
+    assert (s["ollama_running"], s["ollama_model_ready"], s["ollama_model"]) == (True, False, "m:1")
+
+
+def test_state_survives_a_remote_ollama_host(client, monkeypatch):
+    from photosorter.core.labelers.base import LabelerUnavailable
+
+    def boom(timeout=None):
+        raise LabelerUnavailable("remote")
+
+    monkeypatch.setattr("photosorter.api.routes_state.ollama_status", boom)
+    s = client.get("/api/state").json()
+    assert s["ollama_running"] is False and s["ollama_model_ready"] is False
+
+
+def test_state_asks_ollama_once_every_few_seconds(client, monkeypatch):
+    from photosorter.api import routes_state
+
+    calls = []
+
+    def status(timeout=None):
+        calls.append(timeout)
+        return True, True
+
+    monkeypatch.setattr(routes_state, "ollama_status", status)
+    client.get("/api/state")
+    assert client.get("/api/state").json()["ollama_running"] is True
+    assert calls == [0.15]  # short probe, and the second state call used the cached answer
+    now = routes_state.time.monotonic()
+    monkeypatch.setattr(routes_state.time, "monotonic", lambda: now + 6)
+    client.get("/api/state")
+    assert len(calls) == 2  # stale after 5 s
+
+
+def test_settings_write_failure_is_a_plain_400(client, monkeypatch):
+    def boom(*a, **k):
+        raise OSError("disk full")
+
+    monkeypatch.setattr("photosorter.api.routes_state.write_json", boom)
+    r = client.post("/api/settings", json={"labeler": "laya"})
+    assert r.status_code == 400
+    assert r.json()["error"].startswith("The default labeller could not be saved (disk full).")

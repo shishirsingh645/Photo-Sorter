@@ -19,6 +19,7 @@ const state = (over: Partial<AppState> = {}): AppState =>
     source: null, limit: null, sorted: null, files: 0, bytes: 0,
     steps: { scan: false, dupes: false, label: false, jev_labels: false, apply: false },
     jev_key: false, claude_cli: true, overrides: 0,
+    default_labeler: "claude", laya_installed: true, ollama_running: true, ollama_model: "qwen2.5vl", ollama_model_ready: true,
     job: { running: false, done: 0, total: 0 },
     platform: "win32", file_manager: "Explorer", picker_available: true, picker_reason: "",
     ...over,
@@ -121,6 +122,36 @@ describe("SetupCard", () => {
     expect(onLabeler).toHaveBeenCalledWith("jev")
     fireEvent.click(screen.getByRole("checkbox"))
     expect(onSample).toHaveBeenCalledWith(true)
+  })
+
+  it("offers four labellers with two FREE badges, and reports Ollama", () => {
+    const { onLabeler } = show(state({ laya_installed: false }), both)
+    fireEvent.click(screen.getByRole("button", { name: /advanced/i }))
+    expect(screen.getAllByRole("radio")).toHaveLength(4)
+    expect(screen.getAllByText("FREE")).toHaveLength(2)
+    expect(screen.getByText('Install it first: pip install -e ".[laya]"')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("radio", { name: /ollama/i }))
+    expect(onLabeler).toHaveBeenCalledWith("ollama")
+  })
+
+  it.each([
+    ["laya", { laya_installed: false }, 'Install it first: pip install -e ".[laya]"'],
+    ["ollama", { ollama_running: false }, "Start the Ollama app first (ollama.com)."],
+    ["ollama", { ollama_model_ready: false }, "Run: ollama pull qwen2.5vl"],
+  ] as const)("blocks a %s start with its own sentence", (labeler, over, text) => {
+    const { onStart } = show(state(over), both, { labeler })
+    fireEvent.click(screen.getByRole("button", { name: /start sorting/i }))
+    expect(onStart).not.toHaveBeenCalled()
+    expect(screen.getByRole("alert")).toHaveTextContent(text)
+  })
+
+  it("asks checkLocal before blocking, and starts when the fresh state is fine", async () => {
+    const checkLocal = vi.fn(async () => "")
+    const { onStart } = show(state({ ollama_running: false }), both, { labeler: "ollama", checkLocal })
+    fireEvent.click(screen.getByRole("button", { name: /start sorting/i }))
+    await waitFor(() => expect(onStart).toHaveBeenCalledOnce())
+    expect(checkLocal).toHaveBeenCalledOnce()
+    expect(screen.queryByRole("alert")).toBeNull()
   })
 
   it("blocks a Claude start only when the server says the CLI is missing, and clears the notice on a labeller change", () => {

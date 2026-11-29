@@ -1,6 +1,6 @@
-"""The three labellers on offer, and the one place that picks between them by name.
+"""The labellers on offer, and the one place that picks between them by name.
 
-Here rather than in the CLI because the server offers the same three over HTTP: the table of what
+Here rather than in the CLI because the server offers the same ones over HTTP: the table of what
 `--labeler` and `{"labeler": ...}` may say has to be one table, or the two interfaces drift.
 """
 
@@ -12,10 +12,12 @@ from collections.abc import Sequence
 from photosorter.config import Paths, read_json
 from photosorter.core.labelers.base import Labeler, LabelerUnavailable
 from photosorter.core.labelers.claude import ClaudeLabeler
+from photosorter.core.labelers.laya import LayaLabeler
+from photosorter.core.labelers.ollama import OllamaLabeler
 from photosorter.models import Category, FileRecord, ProgressFn
 
 #: Every name `make_labeler` answers to, in the order the CLI's help lists them.
-LABELER_NAMES = ("claude", "jev", "stub")
+LABELER_NAMES = ("claude", "laya", "ollama", "jev", "stub")
 
 
 class StubLabeler:
@@ -69,4 +71,23 @@ def make_labeler(name: str) -> Labeler:
         return StubLabeler()
     if name == "jev":
         return JevLabeler()
+    if name == "laya":
+        return LayaLabeler()
+    if name == "ollama":
+        return OllamaLabeler()
     return ClaudeLabeler()
+
+
+def read_default_labeler(paths: Paths) -> str:
+    """The labeller saved in work/settings.json. Never raises: anything unusable is Claude."""
+    try:
+        saved = read_json(paths.settings_file)
+    except (OSError, ValueError):
+        return "claude"
+    name = saved.get("labeler") if isinstance(saved, dict) else None
+    return name if name in LABELER_NAMES else "claude"
+
+
+def resolve_labeler(paths: Paths, name: str | None) -> str:
+    """`name` if the caller gave one, else the saved default."""
+    return name or read_default_labeler(paths)

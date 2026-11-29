@@ -32,7 +32,8 @@ const appState = (over = {}) => ({
   categories: cats, source: null, limit: null, sorted: null, files: 0, bytes: 0,
   steps: { scan: false, dupes: false, label: false, jev_labels: false, apply: false },
   jev_key: false, claude_cli: true, overrides: 0, job: job(), platform: "win32",
-  file_manager: "File Explorer", picker_available: false, picker_reason: "", ...over,
+  file_manager: "File Explorer", picker_available: false, picker_reason: "",
+  default_labeler: "claude", laya_installed: true, ollama_running: true, ollama_model: "qwen2.5vl", ollama_model_ready: true, ...over,
 }) // fmt: skip
 const peekOf = (b: { source: string }) => ({
   source: b.source, photos: 5, videos: 0, bytes: 5_000_000, previews: ["0000.jpg"],
@@ -341,6 +342,79 @@ describe("starting a sort", () => {
   })
 })
 
+
+describe("local labellers", () => {
+  const url = "?source=%2FUsers%2Fme%2FPics&dest=%2FUsers%2Fme%2Fout"
+  const running = appState({
+    job: job({ step: "sort", running: true, phase: "scan", phases: ["scan", "dupes", "label", "apply"], started: 1000, phase_started: 1000 }),
+  }) // fmt: skip
+  const advanced = () => fireEvent.click(screen.getByRole("button", { name: /Advanced/ }))
+
+  it("starts on the saved default, and saves a pick once", async () => {
+    const calls = serve({ "/api/state": appState({ default_labeler: "laya" }), "/api/peek": peekOf, "/api/settings": appState({ default_labeler: "ollama" }) })
+    open(url)
+    await screen.findByTitle("/Users/me/out")
+    advanced()
+    expect(screen.getByLabelText(/Laya/)).toBeChecked()
+    expect(to(calls, "/api/settings")).toHaveLength(0) // seeding is not a pick
+    fireEvent.click(screen.getByLabelText(/Ollama/))
+    await waitFor(() => expect(to(calls, "/api/settings")).toHaveLength(1))
+    expect(to(calls, "/api/settings")[0].body).toEqual({ labeler: "ollama" })
+  })
+
+  it("blocks a Laya start when it is not installed, and sorts nothing", async () => {
+    const calls = serve({ "/api/state": appState({ default_labeler: "laya", laya_installed: false }), "/api/peek": peekOf, "/api/sort": running })
+    open(url)
+    await screen.findByTitle("/Users/me/out")
+    fireEvent.click(screen.getByRole("button", { name: /Start sorting/ }))
+    expect(await screen.findByText('Install it first: pip install -e ".[laya]"')).toBeInTheDocument()
+    expect(to(calls, "/api/sort")).toHaveLength(0)
+  })
+
+  it("asks the server again before blocking an Ollama start, and sorts when Ollama is now up", async () => {
+    let n = 0
+    const stale = appState({ default_labeler: "ollama", ollama_running: false, ollama_model_ready: false })
+    const calls = serve({ "/api/state": () => (n++ === 0 ? stale : appState({ default_labeler: "ollama" })), "/api/peek": peekOf, "/api/sort": running })
+    open(url)
+    await screen.findByTitle("/Users/me/out")
+    const before = to(calls, "/api/state").length
+    fireEvent.click(screen.getByRole("button", { name: /Start sorting/ }))
+    await waitFor(() => expect(to(calls, "/api/sort")).toHaveLength(1))
+    expect(to(calls, "/api/state")).toHaveLength(before + 1) // one fresh look, not one per check
+    expect(screen.queryByText("Start the Ollama app first (ollama.com).")).not.toBeInTheDocument()
+  })
+
+  it("still blocks an Ollama start when the fresh state says it is not running", async () => {
+    const calls = serve({ "/api/state": appState({ default_labeler: "ollama", ollama_running: false }), "/api/peek": peekOf, "/api/sort": running })
+    open(url)
+    await screen.findByTitle("/Users/me/out")
+    const before = to(calls, "/api/state").length
+    fireEvent.click(screen.getByRole("button", { name: /Start sorting/ }))
+    expect(await screen.findByText("Start the Ollama app first (ollama.com).")).toBeInTheDocument()
+    expect(to(calls, "/api/state")).toHaveLength(before + 1)
+    expect(to(calls, "/api/sort")).toHaveLength(0)
+  })
+
+  it("takes the state the settings save answers with", async () => {
+    serve({ "/api/state": appState({ default_labeler: "laya", ollama_running: false }), "/api/peek": peekOf, "/api/settings": appState({ default_labeler: "ollama" }) })
+    open(url)
+    await screen.findByTitle("/Users/me/out")
+    advanced()
+    expect(screen.getByText("Start the Ollama app first (ollama.com).")).toBeInTheDocument()
+    fireEvent.click(screen.getByLabelText(/Ollama/))
+    expect(await screen.findByText("Free, runs on this computer with qwen2.5vl.")).toBeInTheDocument()
+  })
+
+  it("starts an Ollama run without the paid dialog", async () => {
+    const calls = serve({ "/api/state": appState({ default_labeler: "ollama" }), "/api/peek": peekOf, "/api/sort": running })
+    open(url)
+    await screen.findByTitle("/Users/me/out")
+    fireEvent.click(screen.getByRole("button", { name: /Start sorting/ }))
+    await waitFor(() => expect(to(calls, "/api/sort")).toHaveLength(1))
+    expect(to(calls, "/api/sort")[0].body).toMatchObject({ labeler: "ollama" })
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+  })
+})
 
 // ---- a live sort -----------------------------------------------------------------------------------------------------
 // The path the rAF stub keeps dark everywhere above: the library swap, the flights, the finish, the live done panel, and
