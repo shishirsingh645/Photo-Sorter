@@ -19,6 +19,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+laya = ["laya[vision]>=0.5"]
 dev = [
     "pytest>=8.0",
     "ruff>=0.6",
