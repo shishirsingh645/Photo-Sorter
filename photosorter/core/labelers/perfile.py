@@ -1,11 +1,12 @@
 """Shared engine for labellers that look at one file at a time (Laya, Ollama).
 
 Subclasses only say how to answer for one thumbnail. Finished chunks of CHUNK files are cached as
-work/labels/<name>_NNNN.json so a stopped run resumes without redoing them.
+work/labels/<cache_tag>_NNNN.json so a stopped run resumes without redoing them.
 """
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 from collections.abc import Sequence
@@ -25,6 +26,11 @@ BREAKER_STREAK_FILES = 10
 PROGRESS_INTERVAL = 0.5
 
 
+def safe(text: str) -> str:
+    """`text` fit for a file name: anything outside [A-Za-z0-9._-] becomes `-`."""
+    return re.sub(r"[^A-Za-z0-9._-]", "-", text)
+
+
 class DecideFailed(Exception):
     """One file could not be answered. `kind` groups like failures for the breaker; `reason` is plain words."""
 
@@ -36,6 +42,13 @@ class DecideFailed(Exception):
 class PerFileLabeler:
     name: str = ""
     workers: int = 1
+    #: Files the last label() call sent to the catch-all because the model was unsure (or had no preview).
+    unsure: int = 0
+
+    @property
+    def cache_tag(self) -> str:
+        """Names the chunk cache; a subclass puts its model in it so a new model starts fresh."""
+        return self.name
 
     def prepare(self, cats: list[Category], paths: Paths) -> None:
         """Load a model or check a server. Runs once, before any decide call."""
@@ -52,6 +65,7 @@ class PerFileLabeler:
         cancel: threading.Event | None = None,
     ) -> dict[str, str]:
         self.prepare(cats, paths)
+        self.unsure = 0
         total, done, last_emit = len(records), 0, 0.0
         lock = threading.Lock()
         labels: dict[str, str] = {}
@@ -66,16 +80,16 @@ class PerFileLabeler:
             choices = [c for c in cats if c.kind == r.kind]
             fallback = catch_all_for(cats, r.kind)
             image = paths.thumbs / f"{r.id}.jpg"
-            key, failure = None, None
+            key, failure, unsure = None, None, False
             if not image.exists():
-                key = fallback.key if fallback else None
+                key, unsure = (fallback.key if fallback else None), True
             else:
                 try:
                     key = self.decide(r, choices, image)
                 except DecideFailed as e:
                     failure = (e.kind, e.reason)
                 if failure is None and (key not in {c.key for c in choices}) and fallback:
-                    key = fallback.key  # unsure, unknown or wrong-kind answers fall to the catch-all
+                    key, unsure = fallback.key, True  # unsure, unknown or wrong-kind answers fall to the catch-all
             with lock:
                 if failure:
                     kind, reason = failure
@@ -87,6 +101,7 @@ class PerFileLabeler:
                         streak[:] = [None, 0]
                     if key:
                         mine[str(r.id)] = key
+                    self.unsure += unsure
                 done += 1
                 now = time.monotonic()
                 if on_progress and done < total and now - last_emit >= PROGRESS_INTERVAL:
@@ -96,7 +111,7 @@ class PerFileLabeler:
         with ThreadPoolExecutor(self.workers) as pool:
             for i in range(-(-total // CHUNK)):
                 chunk = records[i * CHUNK : (i + 1) * CHUNK]
-                cache = paths.labels / f"{self.name}_{i:04d}.json"
+                cache = paths.labels / f"{self.cache_tag}_{i:04d}.json"
                 ids = {str(r.id) for r in chunk}
                 try:
                     cached = read_json(cache)

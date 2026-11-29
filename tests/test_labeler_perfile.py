@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from photosorter.config import Paths, write_json
+from photosorter.config import Paths, read_json, write_json
 from photosorter.core.categories import catch_all_for
 from photosorter.core.labelers.base import LabelerUnavailable
 from photosorter.core.labelers.perfile import DecideFailed, PerFileLabeler
@@ -134,3 +134,84 @@ def test_cache_write_failure_is_reported_and_cleaned_up(paths, monkeypatch):
     with pytest.raises(LabelerUnavailable, match="could not be saved.*disk full"):
         Fake().label(recs, CATS, paths)
     assert not list(paths.labels.glob("*.tmp"))
+
+
+def test_unsure_counts_none_unknown_and_missing_thumb(paths):
+    recs = make(paths, 5)
+    (paths.thumbs / "4.jpg").unlink()
+    f = Fake({0: None, 1: "nope", 2: "clips"})
+    f.label(recs, CATS, paths)
+    assert f.unsure == 4  # 0, 1, 2 answered badly, 4 had no preview; 3 said "food"
+
+
+def test_unsure_ignores_cached_and_resets(paths):
+    recs = make(paths, 3)
+    write_json(paths.labels / "fake_0000.json", {"0": "misc", "1": "misc"})
+    f = Fake(default=None)
+    f.label(recs, CATS, paths)
+    assert f.unsure == 1  # only file 2 was asked
+    f.label(recs, CATS, paths)
+    assert f.unsure == 0  # all cached now, and the count starts again
+
+
+def test_cache_tag_names_the_chunks(paths):
+    class Tagged(Fake):
+        tag = "a"
+
+        @property
+        def cache_tag(self):
+            return self.tag
+
+    recs = make(paths, 3)
+    a = Tagged()
+    a.label(recs, CATS, paths)
+    assert (paths.labels / "a_0000.json").exists() and len(a.calls) == 3
+    b = Tagged()
+    b.tag = "b"
+    b.label(recs, CATS, paths)
+    assert len(b.calls) == 3  # another model starts fresh
+    a2 = Tagged()
+    a2.label(recs, CATS, paths)
+    assert a2.calls == []  # the same model resumes
+
+
+def test_default_cache_tag_is_name():
+    assert Fake().cache_tag == "fake"
+
+
+def test_safe_tag():
+    from photosorter.core.labelers.perfile import safe
+
+    assert safe("qwen2.5vl:3b") == "qwen2.5vl-3b"
+    assert safe("a/b c_d-e") == "a-b-c_d-e"
+
+
+def test_breaker_trip_keeps_partial_chunk(paths):
+    recs = make(paths, 40)
+    f = Fake({i: DecideFailed("conn", "down") for i in range(5, 40)})
+    with pytest.raises(LabelerUnavailable):
+        f.label(recs, CATS, paths)
+    assert read_json(paths.labels / "fake_0000.json") == {str(i): "food" for i in range(5)}
+
+
+def test_stop_keeps_partial_chunk(paths):
+    recs = make(paths, 30)
+    cancel = threading.Event()
+    f = Fake(on_decide=lambda r: r.id == 3 and cancel.set())
+    f.label(recs, CATS, paths, cancel=cancel)
+    saved = read_json(paths.labels / "fake_0000.json")
+    assert "0" in saved and len(saved) < 30
+
+
+def test_unsure_summary():
+    from photosorter.core.labelers.base import unsure_summary
+
+    assert unsure_summary("laya", 0, 50) is None
+    assert unsure_summary("ollama", 2, 50) == (
+        "Ollama was unsure about 2 of 50 files, so they went to the last folder of their kind."
+    )
+    assert unsure_summary("laya", 26, 50) == (
+        "Laya was unsure about 26 of 50 files, so they went to the last folder of their kind. That is most "
+        "of them. Fewer folders, a bigger model (LAYA_MODEL=4b for Laya), or Claude may sort them better."
+    )
+    assert "most of them" not in unsure_summary("laya", 25, 50)

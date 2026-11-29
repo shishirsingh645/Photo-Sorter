@@ -28,7 +28,7 @@ from photosorter.core.categories import (
 )
 from photosorter.core.demo import build_demo
 from photosorter.core.dupes import dupes_summary, find_duplicates
-from photosorter.core.labelers.base import LabelerUnavailable, check_label_coverage, label_summary
+from photosorter.core.labelers.base import LabelerUnavailable, check_label_coverage, label_summary, unsure_summary
 from photosorter.core.labelers.choice import LABELER_NAMES, make_labeler, resolve_labeler
 from photosorter.core.scan import (
     check_source,
@@ -94,10 +94,13 @@ def do_dupes(paths: Paths, records: list[FileRecord]) -> None:
 def do_label(paths: Paths, records: list[FileRecord], labeler_name: str) -> dict[str, str]:
     cats = require_categories(paths)
     _drop_stale_labels(paths)
-    labels = make_labeler(labeler_name).label(records, cats, paths, _progress("Deciding where things go"))
+    labeler = make_labeler(labeler_name)
+    labels = labeler.label(records, cats, paths, _progress("Deciding where things go"))
     check_label_coverage(labels, records)
     write_json(paths.labels_file, labels)
     print(label_summary(labels, records))
+    if line := unsure_summary(labeler.name, getattr(labeler, "unsure", 0), len(records)):
+        print(line)
     return labels
 
 

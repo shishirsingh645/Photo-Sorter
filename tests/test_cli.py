@@ -286,3 +286,20 @@ def test_cli_uses_saved_default(capsys, tmp_path, cli_root):
     write_json(Paths(root=cli_root).settings_file, {"labeler": "stub"})
     # No --labeler: the stub (needs no Claude CLI) only runs if the saved default was used.
     assert main(["sort", str(source), "--dest", str(tmp_path / "out"), "--root", str(cli_root)]) == 0
+
+
+def test_label_says_how_many_files_a_local_labeller_was_unsure_about(capsys, tmp_path, cli_root, monkeypatch):
+    import photosorter.__main__ as cli
+
+    class Unsure:
+        name = "laya"
+        unsure = 3
+
+        def label(self, records, cats, paths, on_progress=None, cancel=None):
+            return {str(r.id): "photos" for r in records}
+
+    source = camera_roll(tmp_path / "roll", 3)
+    main(["scan", str(source), "--root", str(cli_root)])
+    monkeypatch.setattr(cli, "make_labeler", lambda name: Unsure())
+    assert main(["label", "--labeler", "stub", "--root", str(cli_root)]) == 0
+    assert "Laya was unsure about 3 of 3 files" in capsys.readouterr().out

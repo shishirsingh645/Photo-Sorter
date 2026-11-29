@@ -92,7 +92,7 @@ def test_not_installed_is_plain_words(monkeypatch, tmp_path):
 
 def test_model_load_failure_is_plain_words(monkeypatch, tmp_path):
     fake_laya(monkeypatch, agent_error=OSError("offline"))
-    with pytest.raises(LabelerUnavailable, match="connect to the internet once"):
+    with pytest.raises(LabelerUnavailable, match="offline.*internet connection.*4 GB of free memory"):
         ly.LayaLabeler().prepare(CATS, Paths(root=tmp_path))
 
 
@@ -126,3 +126,26 @@ def test_label_builds_agent_once_over_records(monkeypatch, tmp_path):
 def test_laya_installed_false_here(monkeypatch):
     monkeypatch.delitem(sys.modules, "laya", raising=False)
     assert isinstance(ly.laya_installed(), bool)
+
+
+def test_cache_tag_follows_model(monkeypatch):
+    assert ly.LayaLabeler().cache_tag == "laya-default"
+    monkeypatch.setenv("LAYA_MODEL", "org/model:4b")
+    assert ly.LayaLabeler().cache_tag == "laya-org-model-4b"
+
+
+def test_broken_install_is_plain_words(monkeypatch, tmp_path):
+    import builtins
+
+    real = builtins.__import__
+
+    def fake_import(name, *a, **kw):
+        if name == "laya":
+            raise OSError("[WinError 126] c10.dll")
+        return real(name, *a, **kw)
+
+    monkeypatch.delitem(sys.modules, "laya", raising=False)
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    start_failed = r"installed but could not start \(\[WinError 126\] c10\.dll\).*Visual C\+\+"
+    with pytest.raises(LabelerUnavailable, match=start_failed):
+        ly.LayaLabeler().prepare(CATS, Paths(root=tmp_path))

@@ -374,3 +374,25 @@ def test_sort_refused_when_ollama_not_running(client, monkeypatch, tmp_path):
     r = client.post("/api/sort", json={"source": str(source), "dest": str(tmp_path / "out"), "labeler": "ollama"})
     assert r.status_code == 400
     assert "not running" in r.json()["error"]
+
+
+def test_label_phase_logs_how_many_files_were_unsure(client, runner, paths, tmp_path, monkeypatch):
+    from photosorter.api import routes_jobs
+
+    key = photo_key(paths)
+
+    class Unsure:
+        name = "ollama"
+        unsure = 1
+
+        def label(self, records, cats, paths, on_progress=None, cancel=None):
+            return {str(r.id): key for r in records}
+
+    monkeypatch.setattr(routes_jobs, "make_labeler", lambda name: Unsure())
+    source = camera_roll(tmp_path / "roll", 3)
+    r = client.post("/api/sort", json={"source": str(source), "dest": str(tmp_path / "out"), "labeler": "stub"})
+    assert r.status_code == 200
+    finish(runner)
+    log = " ".join(runner.state().log)
+    assert "Ollama was unsure about 1 of 3 files, so they went to the last folder of their kind." in log
+    assert "most of them" not in log

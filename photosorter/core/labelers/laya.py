@@ -8,15 +8,19 @@ from pathlib import Path
 
 from photosorter.config import Paths
 from photosorter.core.labelers.base import LabelerUnavailable
-from photosorter.core.labelers.perfile import DecideFailed, PerFileLabeler
+from photosorter.core.labelers.perfile import DecideFailed, PerFileLabeler, safe
 from photosorter.models import Category, FileRecord
 
 LAYA_NOT_INSTALLED = (
     'Laya is not installed. In this folder run: pip install -e ".[laya]" and then start the sort again.'
 )
 LAYA_LOAD_FAILED = (
-    "Laya could not load its model ({error}). The first run downloads it, so connect to the internet once "
-    "and try again."
+    "Laya could not load its model ({error}). The first run downloads it, so check the internet connection "
+    "and that the computer has at least 4 GB of free memory, then try again."
+)
+LAYA_START_FAILED = (
+    "Laya is installed but could not start ({error}). On Windows this is often a missing Microsoft Visual C++ "
+    'runtime; reinstall it from microsoft.com, or run pip install -e ".[laya]" again.'
 )
 
 
@@ -41,6 +45,10 @@ class LayaLabeler(PerFileLabeler):
     def __init__(self) -> None:
         self.agent = None
 
+    @property
+    def cache_tag(self) -> str:
+        return "laya-" + safe(os.environ.get("LAYA_MODEL") or "default")
+
     def prepare(self, cats: list[Category], paths: Paths) -> None:
         if self.agent is not None:
             return
@@ -48,6 +56,8 @@ class LayaLabeler(PerFileLabeler):
             import laya
         except ImportError:
             raise LabelerUnavailable(LAYA_NOT_INSTALLED) from None
+        except Exception as e:  # e.g. a torch DLL that will not load on Windows
+            raise LabelerUnavailable(LAYA_START_FAILED.format(error=e)) from e
         try:
             self.agent = laya.Agent(vegaml=os.environ.get("LAYA_MODEL") or True)
         except Exception as e:

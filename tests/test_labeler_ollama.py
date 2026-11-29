@@ -163,12 +163,23 @@ def test_workers_env(monkeypatch):
         ol.OllamaLabeler()
 
 
-def test_opener_ignores_system_proxy():
-    from urllib.request import ProxyHandler
+def test_opener_ignores_system_proxy(monkeypatch):
+    from urllib.request import ProxyHandler, build_opener
 
-    handlers = [h for h in ol._OPENER.handlers if isinstance(h, ProxyHandler)]
-    # ProxyHandler({}) registers nothing, and build_opener then skips its env-reading default one.
-    assert all(h.proxies == {} for h in handlers)
+    monkeypatch.setenv("HTTP_PROXY", "http://proxy.example:3128")
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example:3128")
+
+    def proxies(opener):
+        return [h.proxies for h in opener.handlers if isinstance(h, ProxyHandler) and h.proxies]
+
+    assert proxies(build_opener())  # the default opener does pick the proxy up, so this test can fail
+    assert proxies(ol._direct_opener()) == []
+
+
+def test_cache_tag_follows_model(monkeypatch):
+    assert ol.OllamaLabeler().cache_tag == "ollama-qwen2.5vl-3b"
+    monkeypatch.setenv("OLLAMA_MODEL", "llava:13b")
+    assert ol.OllamaLabeler().cache_tag == "ollama-llava-13b"
 
 
 def test_unreadable_answer_and_thumb(monkeypatch, thumb, tmp_path):

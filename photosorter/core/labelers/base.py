@@ -22,6 +22,22 @@ def label_summary(labels: dict[str, str], records: Sequence[FileRecord]) -> str:
     return f"{len(labels)} of {len(records)} files have a folder."
 
 
+def unsure_summary(labeler_name: str, unsure: int, total: int) -> str | None:
+    """Says how many files a local labeller gave up on, so an all-catch-all sort does not look like success."""
+    if not unsure:
+        return None
+    line = (
+        f"{labeler_name.title()} was unsure about {unsure} of {total} files, "
+        "so they went to the last folder of their kind."
+    )
+    if unsure * 2 > total:
+        line += (
+            " That is most of them. Fewer folders, a bigger model (LAYA_MODEL=4b for Laya), or Claude may sort "
+            "them better."
+        )
+    return line
+
+
 def check_label_coverage(labels: dict[str, str], records: Sequence[FileRecord]) -> None:
     """Spec 7.2's orchestration tolerance: a labelling that fell short of it is not a result.
 

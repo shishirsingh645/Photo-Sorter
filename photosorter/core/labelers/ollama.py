@@ -16,15 +16,19 @@ from photosorter.config import Paths
 from photosorter.core.categories import catch_all_for
 from photosorter.core.labelers.base import LabelerUnavailable
 from photosorter.core.labelers.claude import _env_int
-from photosorter.core.labelers.perfile import DecideFailed, PerFileLabeler
+from photosorter.core.labelers.perfile import DecideFailed, PerFileLabeler, safe
 from photosorter.models import Category, FileRecord
 
 DEFAULT_HOST = "http://127.0.0.1:11434"
 DEFAULT_MODEL = "qwen2.5vl:3b"
 REQUEST_TIMEOUT = 120
 
-# Never use a system proxy: photos must go straight to this computer.
-_OPENER = build_opener(ProxyHandler({}))
+def _direct_opener():
+    """Never use a system proxy: photos must go straight to this computer."""
+    return build_opener(ProxyHandler({}))
+
+
+_OPENER = _direct_opener()
 
 
 def urlopen(req: Request, timeout: float):
@@ -84,6 +88,10 @@ class OllamaLabeler(PerFileLabeler):
 
     def __init__(self) -> None:
         self.workers = _env_int("OLLAMA_WORKERS", 2)
+
+    @property
+    def cache_tag(self) -> str:
+        return "ollama-" + safe(ollama_model())
 
     def prepare(self, cats: list[Category], paths: Paths) -> None:
         running, ready = ollama_status()

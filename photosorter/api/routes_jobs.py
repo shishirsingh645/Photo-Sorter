@@ -40,7 +40,7 @@ from photosorter.core.categories import (
 )
 from photosorter.core.dupes import DuplicateResult, dupes_summary, find_duplicates
 from photosorter.core.labelers import find_jev_key
-from photosorter.core.labelers.base import LabelerUnavailable, check_label_coverage, label_summary
+from photosorter.core.labelers.base import LabelerUnavailable, check_label_coverage, label_summary, unsure_summary
 from photosorter.core.labelers.choice import make_labeler, resolve_labeler
 from photosorter.core.labelers.claude import NOT_INSTALLED
 from photosorter.core.labelers.laya import LAYA_NOT_INSTALLED, laya_installed
@@ -144,6 +144,8 @@ def _label_phase(ctx: JobContext, records: list[FileRecord], labeler_name: str) 
     check_label_coverage(labels, records)  # spec 7.2, the same gate and sentence the CLI uses
     write_json(ctx.paths.labels_file, labels)
     ctx.log(label_summary(labels, records))
+    if line := unsure_summary(labeler.name, getattr(labeler, "unsure", 0), len(records)):
+        ctx.log(line)
 
 
 def _apply_phase(ctx: JobContext, records: list[FileRecord], dest: Path) -> None:
