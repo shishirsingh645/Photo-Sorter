@@ -161,3 +161,31 @@ def test_workers_env(monkeypatch):
     monkeypatch.setenv("OLLAMA_WORKERS", "0")
     with pytest.raises(LabelerUnavailable):
         ol.OllamaLabeler()
+
+
+def test_opener_ignores_system_proxy():
+    from urllib.request import ProxyHandler
+
+    handlers = [h for h in ol._OPENER.handlers if isinstance(h, ProxyHandler)]
+    # ProxyHandler({}) registers nothing, and build_opener then skips its env-reading default one.
+    assert all(h.proxies == {} for h in handlers)
+
+
+def test_unreadable_answer_and_thumb(monkeypatch, thumb, tmp_path):
+    from http.client import IncompleteRead
+
+    class Bad(Resp):
+        def read(self):
+            return b"<html>"
+
+    monkeypatch.setattr(ol, "urlopen", lambda req, timeout=None: Bad({}))
+    with pytest.raises(DecideFailed) as e:
+        ol.OllamaLabeler().decide(REC, PHOTO_CHOICES, thumb)
+    assert e.value.kind == "http" and "could not be read" in e.value.reason
+    fake_urlopen(monkeypatch, IncompleteRead(b"x"))
+    with pytest.raises(DecideFailed) as e:
+        ol.OllamaLabeler().decide(REC, PHOTO_CHOICES, thumb)
+    assert e.value.kind == "http"
+    with pytest.raises(DecideFailed) as e:
+        ol.OllamaLabeler().decide(REC, PHOTO_CHOICES, tmp_path / "gone.jpg")
+    assert e.value.kind == "thumb"

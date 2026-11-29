@@ -6,10 +6,11 @@ import base64
 import ipaddress
 import json
 import os
+from http.client import HTTPException
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import ProxyHandler, Request, build_opener
 
 from photosorter.config import Paths
 from photosorter.core.categories import catch_all_for
@@ -21,6 +22,14 @@ from photosorter.models import Category, FileRecord
 DEFAULT_HOST = "http://127.0.0.1:11434"
 DEFAULT_MODEL = "qwen2.5vl:3b"
 REQUEST_TIMEOUT = 120
+
+# Never use a system proxy: photos must go straight to this computer.
+_OPENER = build_opener(ProxyHandler({}))
+
+
+def urlopen(req: Request, timeout: float):
+    return _OPENER.open(req, timeout=timeout)
+
 
 OLLAMA_NOT_RUNNING = "Ollama is not running. Start the Ollama app first (ollama.com), then try again."
 OLLAMA_NO_MODEL = "Ollama does not have the model {model} yet. Run: ollama pull {model} and then try again."
@@ -101,16 +110,19 @@ class OllamaLabeler(PerFileLabeler):
                 "properties": {"folder": {"type": "string", "enum": keys}},
                 "required": ["folder"],
             },
-            "messages": [
-                {"role": "user", "content": prompt, "images": [base64.b64encode(image.read_bytes()).decode()]}
-            ],
+            "messages": [{"role": "user", "content": prompt}],
         }
+        try:
+            image_b64 = base64.b64encode(image.read_bytes()).decode()
+        except OSError as e:
+            raise DecideFailed("thumb", "A preview could not be read.") from e
+        body["messages"][0]["images"] = [image_b64]
         req = Request(
             f"{ollama_host()}/api/chat", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}
         )
         try:
             with urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
-                data = json.loads(resp.read())
+                raw = resp.read()
         except HTTPError as e:  # before URLError: it is a subclass
             short = e.read()[:200].decode("utf-8", "replace").strip()
             raise DecideFailed("http", f"Ollama answered with an error: {e.code} {short}") from e
@@ -118,6 +130,12 @@ class OllamaLabeler(PerFileLabeler):
             raise DecideFailed("timeout", "Ollama took too long to answer.") from e
         except (URLError, OSError) as e:
             raise DecideFailed("conn", OLLAMA_NOT_RUNNING) from e
+        except HTTPException as e:
+            raise DecideFailed("http", "Ollama sent an answer that could not be read.") from e
+        try:
+            data = json.loads(raw)
+        except (ValueError, TypeError) as e:
+            raise DecideFailed("http", "Ollama sent an answer that could not be read.") from e
         try:
             folder = json.loads(data["message"]["content"])["folder"]
         except (ValueError, KeyError, TypeError):
