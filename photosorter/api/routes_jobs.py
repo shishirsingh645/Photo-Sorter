@@ -41,8 +41,10 @@ from photosorter.core.categories import (
 from photosorter.core.dupes import DuplicateResult, dupes_summary, find_duplicates
 from photosorter.core.labelers import find_jev_key
 from photosorter.core.labelers.base import LabelerUnavailable, check_label_coverage, label_summary
-from photosorter.core.labelers.choice import make_labeler
+from photosorter.core.labelers.choice import make_labeler, resolve_labeler
 from photosorter.core.labelers.claude import NOT_INSTALLED
+from photosorter.core.labelers.laya import LAYA_NOT_INSTALLED, laya_installed
+from photosorter.core.labelers.ollama import OLLAMA_NO_MODEL, OLLAMA_NOT_RUNNING, ollama_model, ollama_status
 from photosorter.core.scan import (
     check_source,
     read_inventory,
@@ -71,16 +73,15 @@ NOTHING_LABELLED = "Nothing has a folder yet, so there is nothing to copy. Run t
 #: Everything a refusal can arrive as. OSError included: an unusable path carries a sentence, not a bug.
 REFUSED = (ValueError, LabelerUnavailable, JobBusy, OSError)
 
-#: The three `make_labeler` answers to: claude asks the user's Claude Code, jev reads work/jev.json, and
-#: stub needs nothing at all, so the pipeline can be exercised end to end without either.
-LabelerName = Literal["claude", "jev", "stub"]
+#: What `make_labeler` answers to. stub needs nothing at all, so the pipeline can run without the rest.
+LabelerName = Literal["claude", "laya", "ollama", "jev", "stub"]
 StepName = Literal["scan", "dupes", "label", "apply"]
 
 
 class SortIn(BaseModel):
     source: str
     dest: str
-    labeler: LabelerName = "claude"
+    labeler: LabelerName | None = None
     limit: int = Field(0, ge=0)
 
 
@@ -90,7 +91,7 @@ class RunIn(BaseModel):
     step: StepName
     source: str | None = None
     dest: str | None = None
-    labeler: LabelerName = "claude"
+    labeler: LabelerName | None = None
     limit: int = Field(0, ge=0)
 
 
@@ -223,6 +224,14 @@ def _check_labeler(paths: Paths, name: str) -> None:
         raise LabelerUnavailable(NOT_INSTALLED)
     if name == "jev" and find_jev_key(paths) is None:
         raise LabelerUnavailable(NO_JEV_KEY)
+    if name == "laya" and not laya_installed():
+        raise LabelerUnavailable(LAYA_NOT_INSTALLED)
+    if name == "ollama":
+        running, ready = ollama_status()  # a remote OLLAMA_HOST raises its own sentence, on purpose
+        if not running:
+            raise LabelerUnavailable(OLLAMA_NOT_RUNNING)
+        if not ready:
+            raise LabelerUnavailable(OLLAMA_NO_MODEL.format(model=ollama_model()))
 
 
 def _check_scanned(paths: Paths) -> None:
@@ -243,8 +252,9 @@ def _one_phase(paths: Paths, body: RunIn):
     if body.step == "label":
         _check_scanned(paths)
         require_categories(paths)  # an empty or broken folder list is a refusal, not an hour of labelling
-        _check_labeler(paths, body.labeler)
-        return lambda ctx: _label_phase(ctx, read_inventory(ctx.paths), body.labeler)
+        name = resolve_labeler(paths, body.labeler)
+        _check_labeler(paths, name)
+        return lambda ctx: _label_phase(ctx, read_inventory(ctx.paths), name)
     _check_scanned(paths)
     if not body.dest:
         raise ValueError("Say which folder to copy the sorted photos into.")
@@ -269,7 +279,8 @@ def sort(body: SortIn, request: Request) -> AppState | JSONResponse:
         # only then that the destination or the folder list is wrong wastes all of it.
         check_destination(source, dest)
         require_categories(paths)
-        _check_labeler(paths, body.labeler)
+        name = resolve_labeler(paths, body.labeler)
+        _check_labeler(paths, name)
         rescan = not scan_is_current(paths, source, body.limit)
         phases = (["scan"] if rescan else []) + ["dupes", "label", "apply"]
 
@@ -280,7 +291,7 @@ def sort(body: SortIn, request: Request) -> AppState | JSONResponse:
                 records = read_inventory(ctx.paths)
                 ctx.log(scan_skipped_summary(records))
             _dupes_phase(ctx, records)
-            _label_phase(ctx, records, body.labeler)
+            _label_phase(ctx, records, name)
             _apply_phase(ctx, records, dest)
 
         runner.start("sort", phases, run)

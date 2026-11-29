@@ -337,3 +337,40 @@ def test_the_routes_say_so_when_there_is_no_runner_behind_them(paths, tmp_path):
     r = bare.post("/api/sort", json={"source": str(tmp_path / "roll"), "dest": str(tmp_path / "out")})
     assert r.status_code == 400 and "runner" in r.json()["error"]
     assert bare.post("/api/cancel").status_code == 400
+
+
+def test_sort_without_labeler_uses_default(client, runner, paths, tmp_path):
+    write_json(paths.settings_file, {"labeler": "stub"})
+    source = camera_roll(tmp_path / "roll", 2)
+    # Claude is the fallback and is not installed in the test env; only the saved stub can succeed.
+    r = client.post("/api/sort", json={"source": str(source), "dest": str(tmp_path / "out")})
+    assert r.status_code == 200, r.text
+    finish(runner)
+    assert runner.state().code == 0, runner.state().log
+
+
+def test_sort_refused_when_laya_missing(client, monkeypatch, tmp_path):
+    from photosorter.core.labelers.laya import LAYA_NOT_INSTALLED
+
+    monkeypatch.setattr("photosorter.api.routes_jobs.laya_installed", lambda: False)
+    source = camera_roll(tmp_path / "roll", 2)
+    r = client.post("/api/sort", json={"source": str(source), "dest": str(tmp_path / "out"), "labeler": "laya"})
+    assert r.status_code == 400
+    assert r.json()["error"] == LAYA_NOT_INSTALLED
+
+
+def test_sort_refused_when_ollama_model_missing(client, monkeypatch, tmp_path):
+    monkeypatch.setattr("photosorter.api.routes_jobs.ollama_status", lambda: (True, False))
+    monkeypatch.setattr("photosorter.api.routes_jobs.ollama_model", lambda: "m:1")
+    source = camera_roll(tmp_path / "roll", 2)
+    r = client.post("/api/sort", json={"source": str(source), "dest": str(tmp_path / "out"), "labeler": "ollama"})
+    assert r.status_code == 400
+    assert "ollama pull m:1" in r.json()["error"]
+
+
+def test_sort_refused_when_ollama_not_running(client, monkeypatch, tmp_path):
+    monkeypatch.setattr("photosorter.api.routes_jobs.ollama_status", lambda: (False, False))
+    source = camera_roll(tmp_path / "roll", 2)
+    r = client.post("/api/sort", json={"source": str(source), "dest": str(tmp_path / "out"), "labeler": "ollama"})
+    assert r.status_code == 400
+    assert "not running" in r.json()["error"]

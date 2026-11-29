@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -53,3 +55,12 @@ class AppState(BaseModel):
     file_manager: str
     picker_available: bool
     picker_reason: str = ""
+    default_labeler: str = "claude"
+    laya_installed: bool = False
+    ollama_running: bool = False
+    ollama_model: str = ""
+    ollama_model_ready: bool = False
+
+
+class SettingsIn(BaseModel):
+    labeler: Literal["claude", "laya", "ollama", "jev"]

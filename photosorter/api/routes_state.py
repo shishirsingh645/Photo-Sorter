@@ -6,10 +6,14 @@ from typing import Protocol
 
 from fastapi import APIRouter, Request
 
-from photosorter.api.schemas import AppState, CategoryOut, JobState, StepFlags
-from photosorter.config import Paths, read_json
+from photosorter.api.schemas import AppState, CategoryOut, JobState, SettingsIn, StepFlags
+from photosorter.config import Paths, read_json, write_json
 from photosorter.core.categories import load_categories
 from photosorter.core.labelers import find_jev_key
+from photosorter.core.labelers.base import LabelerUnavailable
+from photosorter.core.labelers.choice import read_default_labeler
+from photosorter.core.labelers.laya import laya_installed
+from photosorter.core.labelers.ollama import ollama_model, ollama_status
 from photosorter.picker import picker_available
 from photosorter.platform import file_manager_name, find_claude, platform_name
 
@@ -44,6 +48,10 @@ def build_state(paths: Paths, runner: StateSource | None) -> AppState:
         job = runner.state() if runner is not None else JobState()
     except Exception:  # the fallback endpoint must stay up even when the runner is not
         job = JobState()
+    try:
+        ollama_running, ollama_model_ready = ollama_status()
+    except LabelerUnavailable:  # OLLAMA_HOST points off this computer: report it as not running
+        ollama_running = ollama_model_ready = False
     return AppState(
         categories=[CategoryOut(**c.to_dict()) for c in cats],
         source=_only(source.get("path"), str),
@@ -68,9 +76,24 @@ def build_state(paths: Paths, runner: StateSource | None) -> AppState:
         file_manager=file_manager_name(),
         picker_available=available,
         picker_reason=reason,
+        default_labeler=read_default_labeler(paths),
+        laya_installed=laya_installed(),
+        ollama_running=ollama_running,
+        ollama_model=ollama_model(),
+        ollama_model_ready=ollama_model_ready,
     )
 
 
 @router.get("/api/state", response_model=AppState)
 def get_state(request: Request) -> AppState:
     return build_state(request.app.state.paths, request.app.state.runner)
+
+
+@router.post("/api/settings", response_model=AppState)
+def save_settings(body: SettingsIn, request: Request) -> AppState:
+    """Remember the default labeller. Other keys already in the file are kept."""
+    paths: Paths = request.app.state.paths
+    saved = read_json(paths.settings_file, {})
+    saved = saved if isinstance(saved, dict) else {}
+    write_json(paths.settings_file, {**saved, "labeler": body.labeler})
+    return build_state(paths, request.app.state.runner)

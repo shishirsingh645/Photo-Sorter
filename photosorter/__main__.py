@@ -29,7 +29,7 @@ from photosorter.core.categories import (
 from photosorter.core.demo import build_demo
 from photosorter.core.dupes import dupes_summary, find_duplicates
 from photosorter.core.labelers.base import LabelerUnavailable, check_label_coverage, label_summary
-from photosorter.core.labelers.choice import LABELER_NAMES, make_labeler
+from photosorter.core.labelers.choice import LABELER_NAMES, make_labeler, resolve_labeler
 from photosorter.core.scan import (
     check_source,
     read_inventory,
@@ -149,8 +149,10 @@ def _parser() -> argparse.ArgumentParser:
     )  # fmt: skip
     labeler = argparse.ArgumentParser(add_help=False)
     labeler.add_argument(
-        "--labeler", choices=LABELER_NAMES, default="claude",
-        help="claude asks your own Claude Code; jev reads work/jev.json; stub needs nothing and is for testing",
+        "--labeler", choices=LABELER_NAMES, default=None,
+        help="claude asks your own Claude Code; laya runs Laya on this computer, free; ollama asks a vision "
+        "model in Ollama on this computer, free; jev reads work/jev.json; stub needs nothing and is for "
+        "testing. Default: the one saved in the dashboard, otherwise claude",
     )  # fmt: skip
 
     parser = argparse.ArgumentParser(prog="photo-sorter", description="Sort a camera roll into folders.")
@@ -198,7 +200,7 @@ def main(argv: list[str] | None = None) -> int:
             written = build_sheets(read_inventory(paths), paths, sample=args.sample)
             print(f"{len(written)} contact sheets built.")
         elif args.command == "label":
-            do_label(paths, read_inventory(paths), args.labeler)
+            do_label(paths, read_inventory(paths), resolve_labeler(paths, args.labeler))
         elif args.command == "apply":
             do_apply(paths, read_inventory(paths), args.dest)
         elif args.command == "demo":
@@ -208,7 +210,7 @@ def main(argv: list[str] | None = None) -> int:
 
             return serve(paths, args.port, args.dev, not args.no_browser)
         elif args.command == "sort":
-            do_sort(paths, args.source, args.dest, args.limit, args.labeler)
+            do_sort(paths, args.source, args.dest, args.limit, resolve_labeler(paths, args.labeler))
     except (ValueError, LabelerUnavailable) as e:
         print(f"\n{e}")
         return 1

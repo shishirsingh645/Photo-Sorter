@@ -98,6 +98,11 @@ class Paths:
         return self.work / "overrides.json"
 
     @property
+    def settings_file(self) -> Path:
+        """Choices the dashboard remembers, such as the default labeller."""
+        return self.work / "settings.json"
+
+    @property
     def jev_file(self) -> Path:
         return self.work / "jev.json"
 
