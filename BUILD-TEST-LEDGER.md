@@ -32,6 +32,26 @@ Last green suite: 206 tests, at 6101836 (end of Plan 1).
 | P3 T8 final-review fixes (state refresh, inventory cache, sphere anchor, demo lightbox, dev proxy, reduced motion) | `App.tsx`, `anim/sphere.ts`, `components/{Stage,Lightbox,BrowseDialog}.tsx`, `vite.config.ts`, `photosorter/api/app.py` | the files above, plus `tests/api/test_origin_guard.py` (security-sensitive: the Origin guard's dev-only allowance) |
 | P3 T9 — platform support document (no automated test: a manual pass on real hardware, not yet performed; every row in `docs/platform-support.md` is marked written, not yet verified) | `docs/platform-support.md` | no automated suite; a manual pass on real hardware is outstanding (see To test at the end) |
 
+## Local labellers (Laya and Ollama), branch `feat/local-labellers`
+
+Real hardware: Windows 11 Home, CPU only, 2026-11-30.
+
+| Area | What ran | Result |
+|---|---|---|
+| Laya install | `pip install -e ".[laya]"` | Pulled laya 0.5.7, vegaml 0.20.2, torch 2.15.0 (CPU), torchvision 0.29.2. About 1 GB on disk. |
+| Laya first run | One-photo checks | Model build about 3 minutes the first time (download included). First photo about 7 s while the reader loads, then about 0.7 s a photo. A screenshot went to the right folder with high confidence; an unsure picture was left out and so goes to the catch-all folder. "torch threads" note and Hugging Face symlink warning are harmless. |
+| Laya, full 50-photo sort | `photo-sorter sort ... --labeler laya --limit 50` | <!-- LAYA-50-RUN: result pending --> |
+| Ollama, full 50-photo sort | not run | Ollama is installed but has no vision model. Needs the owner's yes to pull one. Run: `ollama pull qwen2.5vl:3b`, then `photo-sorter sort "<folder>" --dest "<out>" --labeler ollama --limit 50`. |
+
+Known gaps:
+
+- The dashboard's Laya and Ollama options have never been looked at in a real browser.
+- Ollama behind a corporate proxy is bypassed on purpose (photos go only to 127.0.0.1). Not tried.
+- `/api/state` takes about 0.5 s longer on Windows when Ollama is not installed. Fix pending.
+- `SEC_PER_FILE` in `web/src/estimates.ts` is not yet checked against the real timings above.
+- First download of Laya's reader behind a proxy: not tried.
+- macOS and Linux: nothing run.
+
 ## Still to build
 
 | Item | Plan |
