@@ -206,3 +206,91 @@ def test_mid_scan_cancel_returns_partial_and_removes_stale_inventory(src, paths,
     recs = scan_folder(src, paths, cancel=cancel)
     assert 0 < len(recs) < 200
     assert not paths.inventory_file.exists() and not paths.source_file.exists()
+
+
+# --- hand moves and Jev answers follow their photo across a rescan ---
+
+def _roll(folder, names_colours):
+    for name, colour in names_colours:
+        make_jpeg(folder / name, colour)
+    return folder
+
+
+def _first_scan(tmp_path, paths):
+    """Photo X (blue) is id 0 in the first scan."""
+    a = _roll(tmp_path / "a", [("a.jpg", "blue"), ("b.jpg", "red"), ("c.jpg", "green")])
+    scan_folder(a, paths)
+    return a
+
+
+def test_moves_follow_their_photo_after_rescan(tmp_path, paths):
+    from photosorter.config import write_json
+    _first_scan(tmp_path, paths)
+    write_json(paths.overrides_file, {"0": "pets"})
+    b = _roll(tmp_path / "b", [("a.jpg", "red"), ("b.jpg", "green"), ("c.jpg", "blue")])
+    scan_folder(b, paths)
+    assert read_json(paths.overrides_file) == {"2": "pets"}
+    assert not paths.rekey_file.exists()
+
+
+def test_moves_for_vanished_photos_are_dropped(tmp_path, paths):
+    from photosorter.config import write_json
+    _first_scan(tmp_path, paths)
+    write_json(paths.overrides_file, {"0": "pets", "1": "food"})
+    b = _roll(tmp_path / "b", [("a.jpg", "red"), ("b.jpg", "yellow")])
+    scan_folder(b, paths)
+    assert read_json(paths.overrides_file) == {"0": "food"}
+
+
+def test_move_on_identical_copies_applies_to_each(tmp_path, paths):
+    from photosorter.config import write_json
+    _first_scan(tmp_path, paths)
+    write_json(paths.overrides_file, {"0": "pets"})
+    b = _roll(tmp_path / "b", [("a.jpg", "blue"), ("b.jpg", "red"), ("c.jpg", "blue")])
+    scan_folder(b, paths)
+    assert read_json(paths.overrides_file) == {"0": "pets", "2": "pets"}
+
+
+def test_jev_answers_are_rekeyed_too(tmp_path, paths):
+    from photosorter.config import write_json
+    _first_scan(tmp_path, paths)
+    answer = {"category": "pets", "confidence": 0.9}
+    write_json(paths.jev_file, {"0": answer})
+    b = _roll(tmp_path / "b", [("a.jpg", "red"), ("b.jpg", "green"), ("c.jpg", "blue")])
+    scan_folder(b, paths)
+    assert read_json(paths.jev_file) == {"2": answer}
+
+
+def test_moves_survive_a_cancelled_scan(tmp_path, paths):
+    from photosorter.config import write_json
+    _first_scan(tmp_path, paths)
+    write_json(paths.overrides_file, {"0": "pets"})
+    b = _roll(tmp_path / "b", [("a.jpg", "red"), ("b.jpg", "green"), ("c.jpg", "blue")])
+    cancel = threading.Event()
+    cancel.set()
+    scan_folder(b, paths, cancel=cancel)
+    assert paths.rekey_file.exists()
+    assert read_json(paths.overrides_file) == {"0": "pets"}
+    scan_folder(b, paths)
+    assert read_json(paths.overrides_file) == {"2": "pets"}
+    assert not paths.rekey_file.exists()
+
+
+def test_damaged_overrides_left_alone(tmp_path, paths):
+    _first_scan(tmp_path, paths)
+    paths.overrides_file.parent.mkdir(parents=True, exist_ok=True)
+    paths.overrides_file.write_bytes(b"{not json")
+    b = _roll(tmp_path / "b", [("a.jpg", "red"), ("b.jpg", "green"), ("c.jpg", "blue")])
+    scan_folder(b, paths)
+    assert paths.overrides_file.read_bytes() == b"{not json"
+
+
+def test_no_moves_no_rekey_file(tmp_path, paths, monkeypatch):
+    _first_scan(tmp_path, paths)
+    written = []
+    real = scan_mod.write_json
+    monkeypatch.setattr(scan_mod, "write_json", lambda p, o: (written.append(p), real(p, o)))
+    scan_folder(tmp_path / "a", paths)
+    assert paths.rekey_file not in written
+    assert not paths.rekey_file.exists()
+    assert not paths.overrides_file.exists()

@@ -240,6 +240,41 @@ def _process(rec_id: int, path: Path, paths: Paths, cancel: threading.Event | No
     return rec
 
 
+def remember_ids(paths: Paths) -> None:
+    """Before a rescan, note which photo each old id was, so hand moves and Jev answers can follow it."""
+    if paths.rekey_file.exists():  # an earlier scan was stopped before re-keying; its map is still the right one
+        return
+    if not (paths.overrides_file.exists() or paths.jev_file.exists()):
+        return
+    old = read_json(paths.inventory_file)
+    if not isinstance(old, list):
+        return
+    write_json(paths.rekey_file, {str(d["id"]): d["sha256"] for d in old if d.get("sha256")})
+
+
+def rekey_by_sha(paths: Paths, new_records: list[FileRecord]) -> None:
+    """Move overrides.json and jev.json from old ids to new ids by file content. Unmatched entries are dropped."""
+    if not paths.rekey_file.exists():
+        return
+    old_sha = read_json(paths.rekey_file)
+    if not isinstance(old_sha, dict):  # damaged: drop it so the next scan can write a fresh one
+        paths.rekey_file.unlink(missing_ok=True)
+        return
+    new_ids: dict[str, list[int]] = {}
+    for r in new_records:
+        if r.sha256:
+            new_ids.setdefault(r.sha256, []).append(r.id)
+    for f in (paths.overrides_file, paths.jev_file):
+        try:
+            old = read_json(f, strict=True)
+        except (ValueError, OSError):
+            continue  # a damaged file is left exactly as it is
+        if not isinstance(old, dict):
+            continue
+        write_json(f, {str(i): v for k, v in old.items() for i in new_ids.get(old_sha.get(k, ""), [])})
+    paths.rekey_file.unlink(missing_ok=True)
+
+
 def scan_folder(
     source: Path,
     paths: Paths,
@@ -248,6 +283,7 @@ def scan_folder(
     cancel: threading.Event | None = None,
 ) -> list[FileRecord]:
     """Scan `source` and write inventory, slim index and source.json (not on cancel, which returns the partial list)."""
+    remember_ids(paths)
     files = find_files(source, limit)
     paths.data.mkdir(parents=True, exist_ok=True)
     needed = len(files) * PREVIEW_BYTES_PER_FILE
@@ -284,6 +320,7 @@ def scan_folder(
         return records
     write_json(paths.inventory_file, [r.to_dict() for r in records])
     write_json(paths.slim_file, [r.slim() for r in records])
+    rekey_by_sha(paths, records)
     # `limit` is stored so a later run can tell whether this inventory covers the request.
     write_json(paths.source_file, {"path": str(source), "count": len(records), "limit": limit})
     return records
