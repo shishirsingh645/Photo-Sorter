@@ -122,3 +122,15 @@ def test_progress_final_event(paths):
     events = []
     Fake().label(recs, CATS, paths, on_progress=lambda d, t: events.append((d, t)))
     assert events[-1] == (65, 65)
+
+
+def test_cache_write_failure_is_reported_and_cleaned_up(paths, monkeypatch):
+    recs = make(paths, 3)
+
+    def boom(*a):
+        raise OSError("disk full")
+
+    monkeypatch.setattr("photosorter.config.os.replace", boom)
+    with pytest.raises(LabelerUnavailable, match="could not be saved.*disk full"):
+        Fake().label(recs, CATS, paths)
+    assert not list(paths.labels.glob("*.tmp"))

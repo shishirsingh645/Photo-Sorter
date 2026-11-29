@@ -6,7 +6,6 @@ work/labels/<name>_NNNN.json so a stopped run resumes without redoing them.
 
 from __future__ import annotations
 
-import os
 import threading
 import time
 from collections.abc import Sequence
@@ -58,6 +57,7 @@ class PerFileLabeler:
         labels: dict[str, str] = {}
         streak: list = [None, 0]  # [reason kind, consecutive failures with it]
         tripped: list[str] = []
+        save_error: OSError | None = None
 
         def decide_one(r: FileRecord, mine: dict[str, str]) -> None:
             nonlocal done, last_emit
@@ -110,11 +110,10 @@ class PerFileLabeler:
                     done += len(chunk) - len(todo)
                 list(pool.map(partial(decide_one, mine=mine), todo))
                 try:
-                    tmp = cache.with_name(cache.name + ".tmp")
-                    write_json(tmp, mine)
-                    os.replace(tmp, cache)  # atomic: a kill never leaves a half-written cache
-                except OSError:
-                    pass  # shortcut: an unsaved chunk is just redone next run
+                    write_json(cache, mine)  # atomic: writes a .tmp beside it, then swaps it in
+                except OSError as e:
+                    cache.with_name(cache.name + ".tmp").unlink(missing_ok=True)
+                    save_error = save_error or e  # keep labelling; reported once at the end
                 labels.update(mine)
                 if tripped or (cancel is not None and cancel.is_set()):
                     break
@@ -122,6 +121,11 @@ class PerFileLabeler:
             raise LabelerUnavailable(
                 f"{tripped[0]} Labelling was stopped after {BREAKER_STREAK_FILES} files in a row failed. "
                 "Finished work is kept."
+            )
+        if save_error:
+            raise LabelerUnavailable(
+                f"The results could not be saved in the work folder ({save_error}). Check that the disk has "
+                "space and the folder is not locked, then run again."
             )
         if on_progress:
             on_progress(done, total)
