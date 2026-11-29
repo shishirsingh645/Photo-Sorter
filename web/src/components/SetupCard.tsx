@@ -30,6 +30,8 @@ export interface SetupCardProps {
   /** The server has the new folder list; the board and the Edit-folders dialog must follow. */
   onCategoriesSaved: (categories: AppState["categories"]) => void
   onStart: () => void
+  /** Checks a local-labeller block against a fresh state; without it the card's own state decides. */
+  checkLocal?: () => Promise<string>
 }
 
 const fmt = (n: number) => Math.round(n).toLocaleString("en-US")
@@ -45,7 +47,7 @@ function examplePath(platform: string) {
 /** Ported from app.js setupCard (lines 316-383). */
 const LABELLER_NAME = { claude: "Claude", laya: "Laya", ollama: "Ollama" } as const
 
-export function SetupCard({ state, pick, onChoose, labeler, sample, onLabeler, onSample, onCategoriesSaved, onStart }: SetupCardProps) {
+export function SetupCard({ state, pick, onChoose, labeler, sample, onLabeler, onSample, onCategoriesSaved, onStart, checkLocal }: SetupCardProps) {
   const [typing, setTyping] = useState<Key | null>(null)
   const [draft, setDraft] = useState("")
   const [advanced, setAdvanced] = useState(false)
@@ -139,9 +141,15 @@ export function SetupCard({ state, pick, onChoose, labeler, sample, onLabeler, o
     if (labeler === "jev" && !state.jev_key) return setNotice("Add JEV_KEY=your-key to a .env file in this folder to use Jev.")
     if (labeler === "claude" && state.claude_cli === false) return setNotice("Claude Code isn't installed on this computer. Install it, or pick Jev under Advanced.")
     const block = localBlock(labeler, state)
-    if (block) return setNotice(block)
-    setNotice("")
-    onStart()
+    if (!block) {
+      setNotice("")
+      return onStart()
+    }
+    if (!checkLocal) return setNotice(block)
+    void checkLocal().then((still) => {
+      setNotice(still)
+      if (!still) onStart()
+    })
   }
 
   const done = (title: string, path: string, key: Key, extra?: React.ReactNode) => (

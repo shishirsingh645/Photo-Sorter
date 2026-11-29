@@ -89,7 +89,22 @@ export function App() {
   }, [app])
   const pickLabeler = (l: Labeler) => {
     setLabeler(l)
-    api.saveSettings(l).catch(() => {}) // the run still uses the pick if saving fails
+    api.saveSettings(l).then((next) => dispatch({ type: "state", state: next }), () => {}) // the run still uses the pick if saving fails
+  }
+  // The latest state, also between a refetch and the render it causes, so the card's check and startSorting's share one fetch.
+  const appNow = useRef(app)
+  appNow.current = app
+  /** The local labeller's problem, if any. The page's state can be old (Ollama started since), so a block is checked again. */
+  async function localProblem(): Promise<string> {
+    if (!appNow.current || !localBlock(labeler, appNow.current)) return ""
+    try {
+      const next = await api.getState()
+      appNow.current = next
+      dispatch({ type: "state", state: next })
+      return localBlock(labeler, next)
+    } catch {
+      return localBlock(labeler, appNow.current)
+    }
   }
   const [savedCats, setSavedCats] = useState<AppState["categories"] | null>(null)
   const [runInfo, setRunInfo] = useState({ files: 0, bytes: 0 })
@@ -448,7 +463,7 @@ export function App() {
       if (!app.jev_key) return showToast("Add JEV_KEY=your-key to a .env file in this folder to use Jev.")
       if (!(await confirmPaid(Math.min(files, sample ? 200 : files)))) return // a paid run waits for a yes (app.js 479-482)
     }
-    const block = localBlock(labeler, app)
+    const block = await localProblem()
     if (block) return showToast(block)
     if (labeler === "claude" && app.claude_cli === false)
       return showToast("Claude Code isn't installed on this computer. Install it, or pick Jev under Advanced.")
@@ -621,6 +636,7 @@ export function App() {
                   onSample={setSample}
                   onCategoriesSaved={setSavedCats}
                   onStart={() => void startSorting()}
+                  checkLocal={localProblem}
                 />
               </div>
             )}

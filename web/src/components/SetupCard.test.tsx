@@ -145,6 +145,15 @@ describe("SetupCard", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(text)
   })
 
+  it("asks checkLocal before blocking, and starts when the fresh state is fine", async () => {
+    const checkLocal = vi.fn(async () => "")
+    const { onStart } = show(state({ ollama_running: false }), both, { labeler: "ollama", checkLocal })
+    fireEvent.click(screen.getByRole("button", { name: /start sorting/i }))
+    await waitFor(() => expect(onStart).toHaveBeenCalledOnce())
+    expect(checkLocal).toHaveBeenCalledOnce()
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
   it("blocks a Claude start only when the server says the CLI is missing, and clears the notice on a labeller change", () => {
     const { onStart } = show(state({ claude_cli: false }), both)
     fireEvent.click(screen.getByRole("button", { name: /start sorting/i }))

@@ -371,6 +371,40 @@ describe("local labellers", () => {
     expect(to(calls, "/api/sort")).toHaveLength(0)
   })
 
+  it("asks the server again before blocking an Ollama start, and sorts when Ollama is now up", async () => {
+    let n = 0
+    const stale = appState({ default_labeler: "ollama", ollama_running: false, ollama_model_ready: false })
+    const calls = serve({ "/api/state": () => (n++ === 0 ? stale : appState({ default_labeler: "ollama" })), "/api/peek": peekOf, "/api/sort": running })
+    open(url)
+    await screen.findByTitle("/Users/me/out")
+    const before = to(calls, "/api/state").length
+    fireEvent.click(screen.getByRole("button", { name: /Start sorting/ }))
+    await waitFor(() => expect(to(calls, "/api/sort")).toHaveLength(1))
+    expect(to(calls, "/api/state")).toHaveLength(before + 1) // one fresh look, not one per check
+    expect(screen.queryByText("Start the Ollama app first (ollama.com).")).not.toBeInTheDocument()
+  })
+
+  it("still blocks an Ollama start when the fresh state says it is not running", async () => {
+    const calls = serve({ "/api/state": appState({ default_labeler: "ollama", ollama_running: false }), "/api/peek": peekOf, "/api/sort": running })
+    open(url)
+    await screen.findByTitle("/Users/me/out")
+    const before = to(calls, "/api/state").length
+    fireEvent.click(screen.getByRole("button", { name: /Start sorting/ }))
+    expect(await screen.findByText("Start the Ollama app first (ollama.com).")).toBeInTheDocument()
+    expect(to(calls, "/api/state")).toHaveLength(before + 1)
+    expect(to(calls, "/api/sort")).toHaveLength(0)
+  })
+
+  it("takes the state the settings save answers with", async () => {
+    serve({ "/api/state": appState({ default_labeler: "laya", ollama_running: false }), "/api/peek": peekOf, "/api/settings": appState({ default_labeler: "ollama" }) })
+    open(url)
+    await screen.findByTitle("/Users/me/out")
+    advanced()
+    expect(screen.getByText("Start the Ollama app first (ollama.com).")).toBeInTheDocument()
+    fireEvent.click(screen.getByLabelText(/Ollama/))
+    expect(await screen.findByText("Free, runs on this computer with qwen2.5vl.")).toBeInTheDocument()
+  })
+
   it("starts an Ollama run without the paid dialog", async () => {
     const calls = serve({ "/api/state": appState({ default_labeler: "ollama" }), "/api/peek": peekOf, "/api/sort": running })
     open(url)
