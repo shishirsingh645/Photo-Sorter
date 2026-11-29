@@ -12,6 +12,12 @@ describe("estimates", () => {
     expect(phaseEstimates(1136, 10.7e9, false).scan).toBe(0)
   })
 
+  it("estimates the local labellers per file", () => {
+    expect(phaseEstimates(100, 0, true, "ollama").label).toBe(160)
+    expect(phaseEstimates(100, 0, true, "laya").label).toBe(70)
+    expect(phaseEstimates(100, 0, true, "jev").label).toBe(phaseEstimates(100, 0).label)
+  })
+
   it("pins the batch divisors through the label step", () => {
     // label - 12 - files*0.012 = 14 x ceil(batches/4), batches = ceil(ceil(files/30)/3): the step moves at 30*3*4 files
     const rounds = (files: number) => Math.round((phaseEstimates(files, 0).label - 12 - files * 0.012) / 14)

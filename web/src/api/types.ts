@@ -21,6 +21,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save Settings
+         * @description Remember the default labeller. Other keys already in the file are kept.
+         */
+        post: operations["save_settings_api_settings_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/events": {
         parameters: {
             query?: never;
@@ -287,6 +307,31 @@ export interface components {
              * @default
              */
             picker_reason: string;
+            /**
+             * Default Labeler
+             * @default claude
+             */
+            default_labeler: string;
+            /**
+             * Laya Installed
+             * @default false
+             */
+            laya_installed: boolean;
+            /**
+             * Ollama Running
+             * @default false
+             */
+            ollama_running: boolean;
+            /**
+             * Ollama Model
+             * @default
+             */
+            ollama_model: string;
+            /**
+             * Ollama Model Ready
+             * @default false
+             */
+            ollama_model_ready: boolean;
         };
         /** CategoriesIn */
         CategoriesIn: {
@@ -409,17 +454,21 @@ export interface components {
             source?: string | null;
             /** Dest */
             dest?: string | null;
-            /**
-             * Labeler
-             * @default claude
-             * @enum {string}
-             */
-            labeler: "claude" | "jev" | "stub";
+            /** Labeler */
+            labeler?: ("claude" | "laya" | "ollama" | "jev" | "stub") | null;
             /**
              * Limit
              * @default 0
              */
             limit: number;
+        };
+        /** SettingsIn */
+        SettingsIn: {
+            /**
+             * Labeler
+             * @enum {string}
+             */
+            labeler: "claude" | "laya" | "ollama" | "jev";
         };
         /** SortIn */
         SortIn: {
@@ -427,12 +476,8 @@ export interface components {
             source: string;
             /** Dest */
             dest: string;
-            /**
-             * Labeler
-             * @default claude
-             * @enum {string}
-             */
-            labeler: "claude" | "jev" | "stub";
+            /** Labeler */
+            labeler?: ("claude" | "laya" | "ollama" | "jev" | "stub") | null;
             /**
              * Limit
              * @default 0
@@ -505,6 +550,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AppState"];
+                };
+            };
+        };
+    };
+    save_settings_api_settings_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

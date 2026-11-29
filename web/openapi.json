@@ -23,6 +23,45 @@
         }
       }
     },
+    "/api/settings": {
+      "post": {
+        "summary": "Save Settings",
+        "description": "Remember the default labeller. Other keys already in the file are kept.",
+        "operationId": "save_settings_api_settings_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppState"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/events": {
       "get": {
         "summary": "Get Events",
@@ -559,6 +598,31 @@
             "type": "string",
             "title": "Picker Reason",
             "default": ""
+          },
+          "default_labeler": {
+            "type": "string",
+            "title": "Default Labeler",
+            "default": "claude"
+          },
+          "laya_installed": {
+            "type": "boolean",
+            "title": "Laya Installed",
+            "default": false
+          },
+          "ollama_running": {
+            "type": "boolean",
+            "title": "Ollama Running",
+            "default": false
+          },
+          "ollama_model": {
+            "type": "string",
+            "title": "Ollama Model",
+            "default": ""
+          },
+          "ollama_model_ready": {
+            "type": "boolean",
+            "title": "Ollama Model Ready",
+            "default": false
           }
         },
         "type": "object",
@@ -888,14 +952,22 @@
             "title": "Dest"
           },
           "labeler": {
-            "type": "string",
-            "enum": [
-              "claude",
-              "jev",
-              "stub"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "claude",
+                  "laya",
+                  "ollama",
+                  "jev",
+                  "stub"
+                ]
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Labeler",
-            "default": "claude"
+            "title": "Labeler"
           },
           "limit": {
             "type": "integer",
@@ -911,6 +983,25 @@
         "title": "RunIn",
         "description": "One phase on its own. The fields a phase does not need are left out of the request."
       },
+      "SettingsIn": {
+        "properties": {
+          "labeler": {
+            "type": "string",
+            "enum": [
+              "claude",
+              "laya",
+              "ollama",
+              "jev"
+            ],
+            "title": "Labeler"
+          }
+        },
+        "type": "object",
+        "required": [
+          "labeler"
+        ],
+        "title": "SettingsIn"
+      },
       "SortIn": {
         "properties": {
           "source": {
@@ -922,14 +1013,22 @@
             "title": "Dest"
           },
           "labeler": {
-            "type": "string",
-            "enum": [
-              "claude",
-              "jev",
-              "stub"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "claude",
+                  "laya",
+                  "ollama",
+                  "jev",
+                  "stub"
+                ]
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Labeler",
-            "default": "claude"
+            "title": "Labeler"
           },
           "limit": {
             "type": "integer",

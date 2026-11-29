@@ -5,7 +5,21 @@ import styles from "./AdvancedPanel.module.css"
 
 type Category = AppState["categories"][number]
 type Kind = "photo" | "video"
-export type Labeler = "claude" | "jev"
+export type Labeler = "claude" | "laya" | "ollama" | "jev"
+
+const LAYA_MISSING = 'Install it first: pip install -e ".[laya]"'
+type LocalState = Pick<AppState, "laya_installed" | "ollama_running" | "ollama_model" | "ollama_model_ready">
+
+/** Why a free local labeller cannot start, or "" when it can (shown under the option and as the notice on Start). */
+export function localBlock(l: Labeler, s: LocalState): string {
+  if (l === "laya") return s.laya_installed ? "" : LAYA_MISSING
+  if (l !== "ollama") return ""
+  if (!s.ollama_running) return "Start the Ollama app first (ollama.com)."
+  return s.ollama_model_ready ? "" : `Run: ollama pull ${s.ollama_model}`
+}
+
+/** The saved default, or "claude" for anything the dashboard has no option for (stub). */
+export const asLabeler = (v: string): Labeler => (v === "laya" || v === "ollama" || v === "jev" ? v : "claude")
 
 /** app.js TOKENS_PER_FILE. */
 export const TOKENS_PER_FILE = 980
@@ -14,6 +28,7 @@ export interface AdvancedPanelProps {
   categories: Category[]
   files: number
   jevKey: boolean
+  local: LocalState
   labeler: Labeler
   sample: boolean
   onLabeler: (l: Labeler) => void
@@ -24,7 +39,7 @@ export interface AdvancedPanelProps {
 const fmt = (n: number) => Math.round(n).toLocaleString("en-US")
 
 /** Ported from app.js advancedBox (lines 405-442). */
-export function AdvancedPanel({ categories, files, jevKey, labeler, sample, onLabeler, onSample, onSave }: AdvancedPanelProps) {
+export function AdvancedPanel({ categories, files, jevKey, local, labeler, sample, onLabeler, onSample, onSave }: AdvancedPanelProps) {
   const [adding, setAdding] = useState<Kind | null>(null)
   const [label, setLabel] = useState("")
   const [rule, setRule] = useState("")
@@ -80,13 +95,13 @@ export function AdvancedPanel({ categories, files, jevKey, labeler, sample, onLa
     </div>
   )
 
-  const option = (k: Labeler, title: string, text: string, paid = false) => (
+  const option = (k: Labeler, title: string, text: string, badge?: "PAID" | "FREE") => (
     <label className={`${styles.opt} ${labeler === k ? styles.on : ""}`}>
       <input type="radio" name="labeler" checked={labeler === k} onChange={() => onLabeler(k)} />
       <span>
         <b>
           {title}
-          {paid && <span className={styles.paid}>PAID</span>}
+          {badge && <span className={badge === "PAID" ? styles.paid : styles.free}>{badge}</span>}
         </b>
         <small>{text}</small>
       </span>
@@ -106,8 +121,11 @@ export function AdvancedPanel({ categories, files, jevKey, labeler, sample, onLa
         "jev",
         "Jev by TypeSafe",
         jevKey ? `Fast image model, billed per file: about ${fmt(files * TOKENS_PER_FILE)} tokens.` : "Needs JEV_KEY=your-key in a .env file in this folder.",
-        true,
+        "PAID",
       )}
+      {option("laya", "Laya", localBlock("laya", local) || "Free, runs on this computer. The first run downloads a small model.", "FREE")}
+      {option("ollama", "Ollama", localBlock("ollama", local) || `Free, runs on this computer with ${local.ollama_model}.`, "FREE")}
+      <p className={styles.meta}>Your choice is remembered for next time.</p>
       <label className={styles.checkRow}>
         <input type="checkbox" checked={sample} onChange={(e) => onSample(e.target.checked)} />
         Try 200 random files first

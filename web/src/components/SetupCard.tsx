@@ -3,7 +3,7 @@ import { ApiError, pick as pickFolder, saveCategories } from "../api/client"
 import type { AppState, PeekResult } from "../api/client"
 import { fmtSize } from "../format"
 import { AdvancedPanel } from "./AdvancedPanel"
-import type { Labeler } from "./AdvancedPanel"
+import { localBlock, type Labeler } from "./AdvancedPanel"
 import { phaseEstimates, roughly } from "./estimates"
 import { Icon } from "./Icon"
 import styles from "./SetupCard.module.css"
@@ -43,6 +43,8 @@ function examplePath(platform: string) {
 }
 
 /** Ported from app.js setupCard (lines 316-383). */
+const LABELLER_NAME = { claude: "Claude", laya: "Laya", ollama: "Ollama" } as const
+
 export function SetupCard({ state, pick, onChoose, labeler, sample, onLabeler, onSample, onCategoriesSaved, onStart }: SetupCardProps) {
   const [typing, setTyping] = useState<Key | null>(null)
   const [draft, setDraft] = useState("")
@@ -129,13 +131,15 @@ export function SetupCard({ state, pick, onChoose, labeler, sample, onLabeler, o
 
   const files = pk ? (sample ? Math.min(200, pk.photos + pk.videos) : pk.photos + pk.videos) : 0
   const bytes = pk ? pk.bytes * (files / Math.max(1, pk.photos + pk.videos)) : 0
-  const est = phaseEstimates(files, bytes, true)
+  const est = phaseEstimates(files, bytes, true, labeler)
   const total = est.scan + est.dupes + est.label + est.apply
   const sug = pk?.suggested_dest || `${source} (sorted)`
 
   const start = () => {
     if (labeler === "jev" && !state.jev_key) return setNotice("Add JEV_KEY=your-key to a .env file in this folder to use Jev.")
     if (labeler === "claude" && state.claude_cli === false) return setNotice("Claude Code isn't installed on this computer. Install it, or pick Jev under Advanced.")
+    const block = localBlock(labeler, state)
+    if (block) return setNotice(block)
     setNotice("")
     onStart()
   }
@@ -245,7 +249,7 @@ export function SetupCard({ state, pick, onChoose, labeler, sample, onLabeler, o
             <p className={styles.meta}>
               <Icon name="clock" />
               {pk
-                ? ` Usually ${roughly(total)} for ${fmt(files)} files${labeler === "claude" ? `, of which Claude labelling takes ${roughly(est.label)}` : ""}`
+                ? ` Usually ${roughly(total)} for ${fmt(files)} files${labeler !== "jev" ? `, of which ${LABELLER_NAME[labeler]} labelling takes ${roughly(est.label)}` : ""}`
                 : " Counting files…"}
             </p>
             {note}
@@ -259,6 +263,7 @@ export function SetupCard({ state, pick, onChoose, labeler, sample, onLabeler, o
               categories={cats}
               files={files}
               jevKey={state.jev_key}
+              local={state}
               labeler={labeler}
               sample={sample}
               onLabeler={(l) => {
