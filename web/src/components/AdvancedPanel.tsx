@@ -5,7 +5,7 @@ import styles from "./AdvancedPanel.module.css"
 
 type Category = AppState["categories"][number]
 type Kind = "photo" | "video"
-export type Labeler = "claude" | "laya" | "ollama" | "jev"
+export type Labeler = "claude" | "laya" | "ollama"
 
 const LAYA_MISSING = 'Install it first: pip install -e ".[laya]"'
 type LocalState = Pick<AppState, "laya_installed" | "ollama_running" | "ollama_model" | "ollama_model_ready">
@@ -18,16 +18,11 @@ export function localBlock(l: Labeler, s: LocalState): string {
   return s.ollama_model_ready ? "" : `Run: ollama pull ${s.ollama_model}`
 }
 
-/** The saved default, or "claude" for anything the dashboard has no option for (stub). */
-export const asLabeler = (v: string): Labeler => (v === "laya" || v === "ollama" || v === "jev" ? v : "claude")
-
-/** app.js TOKENS_PER_FILE. */
-export const TOKENS_PER_FILE = 980
+/** The saved default, or "claude" for anything the dashboard has no option for (stub, jev). */
+export const asLabeler = (v: string): Labeler => (v === "laya" || v === "ollama" ? v : "claude")
 
 export interface AdvancedPanelProps {
   categories: Category[]
-  files: number
-  jevKey: boolean
   local: LocalState
   labeler: Labeler
   sample: boolean
@@ -36,10 +31,8 @@ export interface AdvancedPanelProps {
   onSave: (next: Category[]) => void
 }
 
-const fmt = (n: number) => Math.round(n).toLocaleString("en-US")
-
 /** Ported from app.js advancedBox (lines 405-442). */
-export function AdvancedPanel({ categories, files, jevKey, local, labeler, sample, onLabeler, onSample, onSave }: AdvancedPanelProps) {
+export function AdvancedPanel({ categories, local, labeler, sample, onLabeler, onSample, onSave }: AdvancedPanelProps) {
   const [adding, setAdding] = useState<Kind | null>(null)
   const [label, setLabel] = useState("")
   const [rule, setRule] = useState("")
@@ -95,13 +88,13 @@ export function AdvancedPanel({ categories, files, jevKey, local, labeler, sampl
     </div>
   )
 
-  const option = (k: Labeler, title: string, text: string, badge?: "PAID" | "FREE") => (
+  const option = (k: Labeler, title: string, text: string, free?: boolean) => (
     <label className={`${styles.opt} ${labeler === k ? styles.on : ""}`}>
       <input type="radio" name="labeler" checked={labeler === k} onChange={() => onLabeler(k)} />
       <span>
         <b>
           {title}
-          {badge && <span className={badge === "PAID" ? styles.paid : styles.free}>{badge}</span>}
+          {free && <span className={styles.free}>FREE</span>}
         </b>
         <small>{text}</small>
       </span>
@@ -117,14 +110,8 @@ export function AdvancedPanel({ categories, files, jevKey, local, labeler, sampl
       <p className={styles.meta}>The last folder of each kind catches everything that fits nowhere else.</p>
       <h4>Who looks at the photos</h4>
       {option("claude", "Claude", "Uses your Claude plan. No key needed.")}
-      {option(
-        "jev",
-        "Jev by TypeSafe",
-        jevKey ? `Fast image model, billed per file: about ${fmt(files * TOKENS_PER_FILE)} tokens.` : "Needs JEV_KEY=your-key in a .env file in this folder.",
-        "PAID",
-      )}
-      {option("laya", "Laya", localBlock("laya", local) || "Free, runs on this computer. The first run downloads a small model.", "FREE")}
-      {option("ollama", "Ollama", localBlock("ollama", local) || `Free, runs on this computer with ${local.ollama_model}.`, "FREE")}
+      {option("laya", "Laya", localBlock("laya", local) || "Free, runs on this computer. The first run downloads a small model.", true)}
+      {option("ollama", "Ollama", localBlock("ollama", local) || `Free, runs on this computer with ${local.ollama_model}.`, true)}
       <p className={styles.meta}>Your choice is remembered for next time.</p>
       <label className={styles.checkRow}>
         <input type="checkbox" checked={sample} onChange={(e) => onSample(e.target.checked)} />

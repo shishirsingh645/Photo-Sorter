@@ -9,11 +9,11 @@ hashes within Hamming distance 4 differ in at most 4 bits, which cannot touch
 all 5 bands, so at least one band is bit-for-bit identical. Indexing by
 (band index, band value) therefore puts every true near-duplicate pair in at
 least one shared bucket, and comparing only within buckets misses nothing. Every
-candidate is still confirmed with the real Hamming distance, the same-kind rule
-and the PNG pixel guard, so this is exact rather than approximate: the same
+candidate is still confirmed with the real Hamming distance, the same-kind rule,
+the colour check and the PNG pixel guard, so this is exact rather than approximate: the same
 groups the nested loop finds, no more and no fewer.
 
-Only previews in `paths.thumbs` are read. The user's originals are never opened.
+Only previews in `paths.thumbs` and `paths.mini` are read. The user's originals are never opened.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageStat
 
 from photosorter.config import Paths, write_json
 from photosorter.models import DupeGroup, FileRecord, ProgressFn
@@ -37,6 +37,10 @@ _BANDS = 5
 _PNG_DELTA = 40  # per-pixel greyscale change that counts as changed
 _PNG_MAX_CHANGED = 0.004  # 0.4% of pixels
 _PREVIEW_CACHE_MAX = 256  # bounded: 100k previews must not be held at once
+
+# Colour check: pHash ignores colour, so plain photos (a red wall, a dark pocket
+# shot) all hash alike. A mean RGB channel this far apart means a different picture.
+COLOUR_MAX_DIFF = 24
 
 # Contact sheet geometry.
 _TILE = 160
@@ -114,6 +118,27 @@ def _preview(fid: int, paths: Paths, cache: dict[int, Image.Image | None]) -> Im
     return cache[fid]
 
 
+def _mean_rgb(fid: int, paths: Paths, cache: dict) -> list[float] | None:
+    key = ("mean", fid)  # shares the preview cache, so the same bound applies
+    if key not in cache:
+        if len(cache) >= _PREVIEW_CACHE_MAX:
+            cache.clear()
+        try:
+            with Image.open(paths.mini / f"{fid}.jpg") as im:
+                cache[key] = ImageStat.Stat(im.convert("RGB")).mean
+        except (OSError, ValueError):
+            cache[key] = None
+    return cache[key]
+
+
+def _different_colours(a: FileRecord, b: FileRecord, paths: Paths, cache: dict) -> bool:
+    """True when the two minis differ in colour; no mini means no evidence, so different."""
+    ma, mb = _mean_rgb(a.id, paths, cache), _mean_rgb(b.id, paths, cache)
+    if ma is None or mb is None:
+        return True
+    return any(abs(x - y) > COLOUR_MAX_DIFF for x, y in zip(ma, mb, strict=True))
+
+
 def _looks_like_another_screen(a: FileRecord, b: FileRecord, paths: Paths, cache: dict) -> bool:
     """True when two PNGs' previews differ too much to call them the same picture.
 
@@ -135,8 +160,11 @@ def _is_duplicate(a: FileRecord, b: FileRecord, paths: Paths, cache: dict) -> bo
         return False
     # An empty sha256 means "unknown", not "same": it must never be read as
     # proof that the two files are byte-identical and wave the guard through.
-    known_identical = bool(a.sha256) and a.sha256 == b.sha256
-    if a.ext.lower() == b.ext.lower() == ".png" and not known_identical:
+    if bool(a.sha256) and a.sha256 == b.sha256:
+        return True
+    if _different_colours(a, b, paths, cache):
+        return False
+    if a.ext.lower() == b.ext.lower() == ".png":
         return not _looks_like_another_screen(a, b, paths, cache)
     return True
 

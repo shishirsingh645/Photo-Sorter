@@ -1,7 +1,8 @@
 """Build the sorted folders by copying. Originals are only ever read.
 
 Nothing here moves, renames, writes to or deletes anything under the source
-folder. A rebuild deletes only the files its own previous sorted.csv lists.
+folder. A rebuild deletes only the files its own previous sorted.csv lists, and keeps
+any of those the person has edited since (its size or modified time no longer match).
 """
 
 from __future__ import annotations
@@ -45,10 +46,12 @@ class ApplyResult:
     copied: int
     dest: Path
     unsorted: int = 0  # files whose label matched no folder
+    kept_edited: int = 0  # previous copies the person changed, left in place
 
 
 _ILLEGAL = frozenset('<>:"/\\|?*')
 _MAX_NAME = 200  # well under the 255 a single path part may hold on any OS
+_MTIME_SLACK_NS = 2_000_000_000  # FAT/exFAT keep modified times to 2 seconds
 
 
 def apply_summary(result: ApplyResult) -> list[str]:
@@ -57,6 +60,11 @@ def apply_summary(result: ApplyResult) -> list[str]:
     lines += [f"  {folder}: {count}" for folder, count in sorted(result.counts.items())]
     if result.unsorted:
         lines.append(f"{result.unsorted} files fitted no folder and are in _Review/unsorted for you to look at.")
+    if result.kept_edited:
+        lines.append(
+            f"{result.kept_edited} files you changed in the sorted folder were left as they are, "
+            "with a fresh copy beside them."
+        )
     return lines
 
 
@@ -128,11 +136,28 @@ class _Throttle:
             self.fn(done, self.total)
 
 
-def _remove_previous(dest: Path, protected: set[Path]) -> None:
-    """Delete exactly the files the previous sorted.csv lists, then prune folders left empty."""
+def _edited(path: Path, row: dict[str, str]) -> bool:
+    """True when the copy no longer matches the size and modified time recorded for it.
+    A row from an older sorted.csv has no record, so it counts as unchanged."""
+    size, mtime = row.get("bytes") or "", row.get("mtime_ns") or ""
+    if not size or not mtime:
+        return False
+    try:
+        st = long_path(path).stat()
+        return st.st_size != int(size) or abs(st.st_mtime_ns - int(mtime)) > _MTIME_SLACK_NS
+    except FileNotFoundError:
+        return False
+    except ValueError:
+        return True  # an unreadable record: keep the file rather than risk deleting an edit
+
+
+def _remove_previous(dest: Path, protected: set[Path]) -> int:
+    """Delete exactly the files the previous sorted.csv lists, except those the person edited since,
+    then prune folders left empty. Returns how many edited files were kept."""
     listing = dest / SORTED_CSV
     if not listing.exists():
-        return
+        return 0
+    kept = 0
     root = dest.resolve()
     folders: set[Path] = set()
     with open(listing, encoding="utf-8", newline="") as f:
@@ -141,6 +166,9 @@ def _remove_previous(dest: Path, protected: set[Path]) -> None:
             target = (dest / rel).resolve()
             # A damaged listing must never reach outside the sorted folder or onto an original.
             if rel.is_absolute() or ".." in rel.parts or root not in target.parents or target in protected:
+                continue
+            if _edited(dest / rel, row):
+                kept += 1
                 continue
             try:
                 long_path(dest / rel).unlink()
@@ -155,6 +183,7 @@ def _remove_previous(dest: Path, protected: set[Path]) -> None:
             except OSError:
                 break
             d = d.parent
+    return kept
 
 
 def apply_labels(
@@ -180,7 +209,7 @@ def apply_labels(
     dupe_of: dict[int, DupeGroup] = {i: g for g in dupes for i in g.dupes if i in by_id and g.keep in by_id}
 
     dest.mkdir(parents=True, exist_ok=True)
-    _remove_previous(dest, originals)
+    kept_edited = _remove_previous(dest, originals)
 
     used: set[tuple[str, str]] = set()
     counts: dict[str, int] = {}
@@ -192,7 +221,7 @@ def apply_labels(
         open(dest / DUPES_CSV, "w", encoding="utf-8", newline="") as df,
     ):
         sw, dw = csv.writer(sf), csv.writer(df)
-        sw.writerow(["file", "folder", "original_path"])
+        sw.writerow(["file", "folder", "original_path", "bytes", "mtime_ns"])
         dw.writerow(["duplicate", "kept_copy", "type", "duplicate_path", "kept_path"])
         for n, r in enumerate(records, 1):
             if cancel and cancel():
@@ -210,7 +239,9 @@ def apply_labels(
                 name = f"{stem}__{r.id}{Path(r.name).suffix}"
                 stem += "_"  # still taken (a user's file, or a file really named that): try again
             used.add((folder, name.lower()))
-            sw.writerow([name, folder, str(r.path)])  # listed before copying so a crash cannot orphan a copy
+            st = long_path(r.path).stat()  # copy_file keeps size and modified time, so these describe the copy
+            # listed before copying so a crash cannot orphan a copy
+            sw.writerow([name, folder, str(r.path), st.st_size, st.st_mtime_ns])
             sf.flush()
             long_path(dest / folder).mkdir(parents=True, exist_ok=True)
             copy_file(long_path(r.path), long_path(dest / folder / name))
@@ -223,4 +254,4 @@ def apply_labels(
     progress.finish(copied)
     if unsorted:
         log.warning("%d files matched no folder and were put in %s/%s", unsorted, REVIEW_DIR, UNSORTED_DIR)
-    return ApplyResult(counts=counts, copied=copied, dest=dest, unsorted=unsorted)
+    return ApplyResult(counts=counts, copied=copied, dest=dest, unsorted=unsorted, kept_edited=kept_edited)

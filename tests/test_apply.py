@@ -9,6 +9,7 @@ from photosorter.config import Paths, write_json
 from photosorter.core.apply import (
     _remove_previous,
     apply_labels,
+    apply_summary,
     check_destination,
     folder_name,
     merge_labels,
@@ -238,7 +239,7 @@ def test_sorted_and_duplicates_csv_have_the_specified_columns(world):
         with open(p, encoding="utf-8", newline="") as f:
             return next(csv.reader(f))
 
-    assert header(world["dest"] / "sorted.csv") == ["file", "folder", "original_path"]
+    assert header(world["dest"] / "sorted.csv") == ["file", "folder", "original_path", "bytes", "mtime_ns"]
     assert header(world["dest"] / "duplicates.csv") == [
         "duplicate", "kept_copy", "type", "duplicate_path", "kept_path",
     ]
@@ -380,3 +381,54 @@ def test_folder_name_cannot_leave_the_destination():
     for bad in ("", "  ", ".", "..", "..."):
         with pytest.raises(ValueError, match="name"):
             folder_name(c(bad))
+
+
+# --- a re-sort keeps copies the person edited ----------------------------
+
+
+def test_edited_copy_survives_a_resort(world):
+    run(world)
+    food = world["dest"] / "Food and drinks"
+    (food / "orig.jpg").write_bytes(b"my edit, longer than before")
+    result = run(world)
+    assert (food / "orig.jpg").read_bytes() == b"my edit, longer than before"
+    assert (food / "orig__3.jpg").read_bytes() == b"data3"
+    assert result.kept_edited == 1
+    assert "1 files you changed in the sorted folder were left as they are, with a fresh copy beside them." in (
+        apply_summary(result)
+    )
+
+
+def test_untouched_copies_are_replaced_on_resort(world):
+    run(world)
+    before = sorted(str(p.relative_to(world["dest"])) for p in world["dest"].rglob("*") if p.is_file())
+    result = run(world)
+    after = sorted(str(p.relative_to(world["dest"])) for p in world["dest"].rglob("*") if p.is_file())
+    assert after == before and result.kept_edited == 0
+    assert not any(line.startswith("0 files you changed") for line in apply_summary(result))
+
+
+def test_old_sorted_csv_without_stats_still_cleans_up(world):
+    run(world)
+    listing = world["dest"] / "sorted.csv"
+    with open(listing, encoding="utf-8", newline="") as f:
+        rows = [[r["file"], r["folder"], r["original_path"]] for r in csv.DictReader(f)]
+    with open(listing, "w", encoding="utf-8", newline="") as f:
+        csv.writer(f).writerows([["file", "folder", "original_path"], *rows])
+    (world["dest"] / "Food and drinks" / "orig.jpg").write_bytes(b"changed")
+    result = run(world)
+    assert result.kept_edited == 0
+    assert (world["dest"] / "Food and drinks" / "orig.jpg").read_bytes() == b"data3"
+    assert not (world["dest"] / "Food and drinks" / "orig__3.jpg").exists()
+
+
+def test_mtime_within_two_seconds_counts_as_unchanged(world):
+    run(world)
+    copy = world["dest"] / "Food and drinks" / "orig.jpg"
+    st = copy.stat()
+    os.utime(copy, ns=(st.st_atime_ns, st.st_mtime_ns + 1_500_000_000))
+    assert run(world).kept_edited == 0
+    assert not (world["dest"] / "Food and drinks" / "orig__3.jpg").exists()
+    os.utime(copy, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))  # same size, touched later: kept
+    assert run(world).kept_edited == 1
+    assert (world["dest"] / "Food and drinks" / "orig__3.jpg").exists()

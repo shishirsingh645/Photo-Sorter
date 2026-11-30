@@ -154,7 +154,8 @@ def _parser() -> argparse.ArgumentParser:
     labeler.add_argument(
         "--labeler", choices=LABELER_NAMES, default=None,
         help="claude asks your own Claude Code; laya runs Laya on this computer, free; ollama asks a vision "
-        "model in Ollama on this computer, free; jev reads work/jev.json; stub needs nothing and is for "
+        "model in Ollama on this computer, free; jev only reads answers already in work/jev.json (it calls "
+        "nothing and must be typed here each time, it is never the default); stub needs nothing and is for "
         "testing. Default: the one saved in the dashboard, otherwise claude",
     )  # fmt: skip
 

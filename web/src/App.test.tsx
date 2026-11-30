@@ -31,7 +31,7 @@ const job = (over = {}) => ({
 const appState = (over = {}) => ({
   categories: cats, source: null, limit: null, sorted: null, files: 0, bytes: 0,
   steps: { scan: false, dupes: false, label: false, jev_labels: false, apply: false },
-  jev_key: false, claude_cli: true, overrides: 0, job: job(), platform: "win32",
+  claude_cli: true, overrides: 0, job: job(), platform: "win32",
   file_manager: "File Explorer", picker_available: false, picker_reason: "",
   default_labeler: "claude", laya_installed: true, ollama_running: true, ollama_model: "qwen2.5vl", ollama_model_ready: true, ...over,
 }) // fmt: skip
@@ -302,36 +302,20 @@ describe("choosing folders", () => {
 
 describe("starting a sort", () => {
   const running = appState({
-    jev_key: true,
     job: job({ step: "sort", running: true, phase: "scan", phases: ["scan", "dupes", "label", "apply"], started: 1000, phase_started: 1000 }),
   }) // fmt: skip
 
-  it("asks before a paid Jev run, and starts nothing if the answer is no", async () => {
-    const calls = serve({ "/api/state": appState({ jev_key: true }), "/api/peek": peekOf, "/api/sort": running })
+  it("offers no Jev option and never asks to spend tokens", async () => {
+    serve({ "/api/state": appState(), "/api/peek": peekOf, "/api/sort": running })
     open("?source=%2FUsers%2Fme%2FPics&dest=%2FUsers%2Fme%2Fout")
     await screen.findByTitle("/Users/me/out")
     fireEvent.click(screen.getByRole("button", { name: /Advanced/ }))
-    fireEvent.click(screen.getByLabelText(/Jev by TypeSafe/))
-    const start = () => fireEvent.click(screen.getByRole("button", { name: /Start sorting/ }))
-
-    start()
-    const confirm = await screen.findByRole("dialog", { name: "Label with Jev" })
-    expect(within(confirm).getByText("5 files, about 4,900 tokens")).toBeInTheDocument()
-    expect(to(calls, "/api/sort")).toHaveLength(0) // nothing is spent before the yes
-
-    fireEvent.click(within(confirm).getByRole("button", { name: "Close" }))
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
-    await new Promise((r) => setTimeout(r, 30))
-    expect(to(calls, "/api/sort")).toHaveLength(0) // a no is a no
-
-    start()
-    fireEvent.click(await screen.findByRole("button", { name: "Spend tokens" }))
-    await waitFor(() => expect(to(calls, "/api/sort")).toHaveLength(1))
-    expect(to(calls, "/api/sort")[0].body).toEqual({ source: "/Users/me/Pics", dest: "/Users/me/out", labeler: "jev", limit: 0 })
+    expect(screen.queryByLabelText(/Jev/)).toBeNull()
+    expect(screen.queryByText("PAID")).toBeNull()
   })
 
   it("starts a Claude run without asking, and shows the run card", async () => {
-    const calls = serve({ "/api/state": appState(), "/api/peek": peekOf, "/api/sort": { ...running, jev_key: false } })
+    const calls = serve({ "/api/state": appState(), "/api/peek": peekOf, "/api/sort": running })
     open("?source=%2FUsers%2Fme%2FPics&dest=%2FUsers%2Fme%2Fout")
     await screen.findByTitle("/Users/me/out")
     fireEvent.click(screen.getByRole("button", { name: /Start sorting/ }))
@@ -405,7 +389,7 @@ describe("local labellers", () => {
     expect(await screen.findByText("Free, runs on this computer with qwen2.5vl.")).toBeInTheDocument()
   })
 
-  it("starts an Ollama run without the paid dialog", async () => {
+  it("starts an Ollama run without a dialog", async () => {
     const calls = serve({ "/api/state": appState({ default_labeler: "ollama" }), "/api/peek": peekOf, "/api/sort": running })
     open(url)
     await screen.findByTitle("/Users/me/out")
@@ -420,8 +404,8 @@ describe("local labellers", () => {
 // The path the rAF stub keeps dark everywhere above: the library swap, the flights, the finish, the live done panel, and
 // the state the server writes late (source.json when the scan ends, `sorted` when the apply ends). Here the event stream
 // and the frame loop are both driven by hand, and the fake server answers each phase with what the real one would have
-// written by then. The page only offers the "claude" and "jev" labellers (the server's "stub" is not a choice on it), and
-// this fake server labels nothing itself, so the run needs neither.
+// written by then. The page never offers the server's "stub" labeller, and this fake server labels nothing itself, so the
+// run needs no labeller at all.
 
 /** The one EventSource the page opens. */
 class Stream {

@@ -224,8 +224,12 @@ def _process(rec_id: int, path: Path, paths: Paths, cancel: threading.Event | No
                 rec.phash = str(imagehash.phash(thumb))
         else:
             with Image.open(plat.long_path(path)) as im:
-                im = ImageOps.exif_transpose(im)
+                # full size from the header: draft() below makes the decoded image smaller
                 rec.w, rec.h = im.size
+                if im.getexif().get(0x0112) in (5, 6, 7, 8):
+                    rec.w, rec.h = rec.h, rec.w
+                im.draft("RGB", (512, 512))  # JPEG only: decode at 1/2..1/8 scale; a no-op for other formats
+                im = ImageOps.exif_transpose(im)
                 thumb = _save_previews(im, paths, rec_id)
             rec.phash = str(imagehash.phash(thumb))  # default hash_size=8: exactly 16 hex chars
     except Exception:  # noqa: BLE001 - recorded on the record, never re-raised
@@ -240,6 +244,72 @@ def _process(rec_id: int, path: Path, paths: Paths, cancel: threading.Event | No
     return rec
 
 
+def _rekey_targets(paths: Paths) -> dict[str, Path]:
+    return {"overrides": paths.overrides_file, "jev": paths.jev_file}
+
+
+def remember_ids(paths: Paths) -> None:
+    """Before a rescan, note which photo each old id was, so hand moves and Jev answers can follow it.
+
+    `pending` names the files still on old ids, so a re-key that stops half-way never re-applies the map.
+    """
+    if paths.rekey_file.exists():  # an earlier scan was stopped before re-keying; its map is still the right one
+        return
+    pending = [name for name, f in _rekey_targets(paths).items() if f.exists()]
+    if not pending:
+        return
+    old = read_json(paths.inventory_file)
+    if not isinstance(old, list):
+        return
+    write_json(paths.rekey_file, {"map": {str(d["id"]): d["sha256"] for d in old if d.get("sha256")},
+                                  "pending": pending})
+
+
+def rekey_by_sha(paths: Paths, new_records: list[FileRecord]) -> None:
+    """Move overrides.json and jev.json from old ids to new ids by file content. Unmatched entries are dropped.
+
+    A file that could not be read (locked) or written stays in `pending` for the next scan, and the first such
+    error is re-raised once the other files are done, so the scan stops before anything uses the old ids.
+    """
+    if not paths.rekey_file.exists():
+        return
+    saved = read_json(paths.rekey_file)
+    if isinstance(saved, dict) and "map" not in saved:  # flat {id: sha} from an earlier commit of this branch
+        saved = {"map": saved, "pending": ["overrides", "jev"]}
+    if not isinstance(saved, dict) or not isinstance(saved.get("map"), dict):
+        paths.rekey_file.unlink(missing_ok=True)  # damaged: drop it so the next scan can write a fresh one
+        return
+    old_sha, targets = saved["map"], _rekey_targets(paths)
+    pending = [n for n in saved.get("pending", []) if n in targets]
+    new_ids: dict[str, list[int]] = {}
+    for r in new_records:
+        if r.sha256:
+            new_ids.setdefault(r.sha256, []).append(r.id)
+    error: OSError | None = None
+    for name in list(pending):
+        f = targets[name]
+        try:
+            old = read_json(f, strict=True)
+        except OSError as e:  # locked for now: stays pending, and the scan stops so apply never reads old ids
+            error = error or e
+            continue
+        except ValueError:
+            old = None  # a damaged file is left exactly as it is
+        if isinstance(old, dict):
+            try:
+                write_json(f, {str(i): v for k, v in old.items() for i in new_ids.get(old_sha.get(k, ""), [])})
+            except OSError as e:
+                error = error or e
+                continue
+        pending.remove(name)
+        if pending:  # recorded at once, so a failure on the next file cannot re-apply the map to this one
+            write_json(paths.rekey_file, {"map": old_sha, "pending": pending})
+    if not pending:
+        paths.rekey_file.unlink(missing_ok=True)
+    if error is not None:
+        raise error
+
+
 def scan_folder(
     source: Path,
     paths: Paths,
@@ -248,6 +318,7 @@ def scan_folder(
     cancel: threading.Event | None = None,
 ) -> list[FileRecord]:
     """Scan `source` and write inventory, slim index and source.json (not on cancel, which returns the partial list)."""
+    remember_ids(paths)
     files = find_files(source, limit)
     paths.data.mkdir(parents=True, exist_ok=True)
     needed = len(files) * PREVIEW_BYTES_PER_FILE
@@ -284,6 +355,7 @@ def scan_folder(
         return records
     write_json(paths.inventory_file, [r.to_dict() for r in records])
     write_json(paths.slim_file, [r.slim() for r in records])
+    rekey_by_sha(paths, records)
     # `limit` is stored so a later run can tell whether this inventory covers the request.
     write_json(paths.source_file, {"path": str(source), "count": len(records), "limit": limit})
     return records

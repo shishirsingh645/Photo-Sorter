@@ -11,7 +11,7 @@ const job = (over: Partial<JobState> = {}): JobState => ({
 const app = (j: Partial<JobState> = {}, apply = false): AppState => ({
   categories: [], source: "C:/photos", limit: null, sorted: apply ? "C:/sorted" : null, files: 0, bytes: 0,
   steps: { scan: false, dupes: false, label: false, jev_labels: false, apply },
-  jev_key: false, claude_cli: true, overrides: 0, job: job(j),
+  claude_cli: true, overrides: 0, job: job(j),
   default_labeler: "claude", laya_installed: false, ollama_running: false, ollama_model: "", ollama_model_ready: false,
   platform: "windows", file_manager: "Explorer", picker_available: true, picker_reason: "",
 }) // fmt: skip

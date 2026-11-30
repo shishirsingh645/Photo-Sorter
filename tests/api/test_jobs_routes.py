@@ -69,6 +69,14 @@ def gated_labeler(monkeypatch, open_gate: threading.Event, entered: threading.Ev
     monkeypatch.setattr(routes_jobs, "make_labeler", lambda name: Gated())
 
 
+def jev_answers_only(monkeypatch):
+    """Label with the CLI's Jev reader (answers from work/jev.json), which the API no longer offers by name."""
+    from photosorter.api import routes_jobs
+    from photosorter.core.labelers.choice import JevLabeler
+
+    monkeypatch.setattr(routes_jobs, "make_labeler", lambda name: JevLabeler())
+
+
 def test_sort_rejects_a_source_folder_that_does_not_exist(client):
     r = client.post("/api/sort", json={"source": "D:/nope", "dest": "D:/out"})
     assert r.status_code == 400 and "folder" in r.json()["error"]
@@ -84,12 +92,11 @@ def test_sort_rejects_claude_labeller_when_cli_is_missing(client, monkeypatch, t
     assert "Claude Code" in r.json()["error"]
 
 
-def test_sort_rejects_jev_labeller_without_a_key(client, monkeypatch, tmp_path):
-    monkeypatch.setattr("photosorter.api.routes_jobs.find_jev_key", lambda paths: None)
+def test_sort_refuses_jev_labeler(client, tmp_path):
+    """Jev is command-line only: the dashboard's API does not offer it."""
     source = camera_roll(tmp_path / "roll", 2)
     r = client.post("/api/sort", json={"source": str(source), "dest": str(tmp_path / "out"), "labeler": "jev"})
-    assert r.status_code == 400
-    assert "JEV_KEY" in r.json()["error"]
+    assert r.status_code == 422
 
 
 def test_sort_skips_the_scan_phase_when_source_and_limit_are_unchanged(client, runner, tmp_path):
@@ -125,13 +132,13 @@ def test_changing_the_limit_forces_a_rescan(client, runner, paths, tmp_path):
 
 def test_label_phase_failure_is_tolerated_above_ninety_five_percent(client, runner, paths, tmp_path, monkeypatch):
     """Spec 7.2: 96% labelled, so the rest fall through to catch-alls and the sort finishes."""
-    monkeypatch.setenv("JEV_KEY", "a-key-for-the-check")
+    jev_answers_only(monkeypatch)
     source = camera_roll(tmp_path / "roll", 25)
     dest = tmp_path / "out"
     # The jev labeller returns one answer per entry in work/jev.json: 24 of 25 files is 96%.
     write_json(paths.jev_file, {str(i): {"key": photo_key(paths), "confidence": 0.9} for i in range(24)})
 
-    r = client.post("/api/sort", json={"source": str(source), "dest": str(dest), "labeler": "jev"})
+    r = client.post("/api/sort", json={"source": str(source), "dest": str(dest), "labeler": "stub"})
     assert r.status_code == 200
     finish(runner)
     state = runner.state()
@@ -145,12 +152,12 @@ def test_label_phase_failure_is_tolerated_above_ninety_five_percent(client, runn
 
 
 def test_label_phase_failure_below_ninety_five_percent_fails_the_job(client, runner, paths, tmp_path, monkeypatch):
-    monkeypatch.setenv("JEV_KEY", "a-key-for-the-check")
+    jev_answers_only(monkeypatch)
     source = camera_roll(tmp_path / "roll", 25)
     dest = tmp_path / "out"
     write_json(paths.jev_file, {str(i): {"key": photo_key(paths), "confidence": 0.9} for i in range(12)})
 
-    r = client.post("/api/sort", json={"source": str(source), "dest": str(dest), "labeler": "jev"})
+    r = client.post("/api/sort", json={"source": str(source), "dest": str(dest), "labeler": "stub"})
     assert r.status_code == 200
     finish(runner)
     state = runner.state()

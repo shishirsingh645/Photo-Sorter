@@ -138,8 +138,7 @@ export function SetupCard({ state, pick, onChoose, labeler, sample, onLabeler, o
   const sug = pk?.suggested_dest || `${source} (sorted)`
 
   const start = () => {
-    if (labeler === "jev" && !state.jev_key) return setNotice("Add JEV_KEY=your-key to a .env file in this folder to use Jev.")
-    if (labeler === "claude" && state.claude_cli === false) return setNotice("Claude Code isn't installed on this computer. Install it, or pick Jev under Advanced.")
+    if (labeler === "claude" && state.claude_cli === false) return setNotice("Claude Code isn't installed on this computer. Install it, or pick Laya or Ollama under Advanced.")
     const block = localBlock(labeler, state)
     if (!block) {
       setNotice("")
@@ -257,7 +256,7 @@ export function SetupCard({ state, pick, onChoose, labeler, sample, onLabeler, o
             <p className={styles.meta}>
               <Icon name="clock" />
               {pk
-                ? ` Usually ${roughly(total)} for ${fmt(files)} files${labeler !== "jev" ? `, of which ${LABELLER_NAME[labeler]} labelling takes ${roughly(est.label)}` : ""}`
+                ? ` Usually ${roughly(total)} for ${fmt(files)} files, of which ${LABELLER_NAME[labeler]} labelling takes ${roughly(est.label)}`
                 : " Counting files…"}
             </p>
             {note}
@@ -269,13 +268,11 @@ export function SetupCard({ state, pick, onChoose, labeler, sample, onLabeler, o
           {advanced && (
             <AdvancedPanel
               categories={cats}
-              files={files}
-              jevKey={state.jev_key}
               local={state}
               labeler={labeler}
               sample={sample}
               onLabeler={(l) => {
-                setNotice("") // a "pick Jev" or "needs a key" notice is about the old choice
+                setNotice("") // a notice about the old choice (not installed, not running) no longer applies
                 onLabeler(l)
               }}
               onSample={onSample}

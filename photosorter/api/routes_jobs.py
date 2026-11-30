@@ -39,7 +39,6 @@ from photosorter.core.categories import (
     require_categories,
 )
 from photosorter.core.dupes import DuplicateResult, dupes_summary, find_duplicates
-from photosorter.core.labelers import find_jev_key
 from photosorter.core.labelers.base import LabelerUnavailable, check_label_coverage, label_summary, unsure_summary
 from photosorter.core.labelers.choice import make_labeler, resolve_labeler
 from photosorter.core.labelers.claude import NOT_INSTALLED
@@ -60,11 +59,6 @@ from photosorter.platform import find_claude
 
 router = APIRouter()
 
-#: Asked for `labeler: "jev"` with no key anywhere. The key itself is never sent to the page.
-NO_JEV_KEY = (
-    "The Jev labeller needs an API key and there is none. Put JEV_KEY in a .env file in the app's own "
-    "folder, or choose the Claude labeller instead."
-)
 #: Only the tests build a server with no runner, but an AttributeError would be a 500 and a blank page.
 NO_RUNNER = "This server has no job runner, so nothing can be started."
 NOTHING_SCANNED = "Nothing has been scanned yet. Choose a folder of photos and scan it first."
@@ -73,8 +67,9 @@ NOTHING_LABELLED = "Nothing has a folder yet, so there is nothing to copy. Run t
 #: Everything a refusal can arrive as. OSError included: an unusable path carries a sentence, not a bug.
 REFUSED = (ValueError, LabelerUnavailable, JobBusy, OSError)
 
-#: What `make_labeler` answers to. stub needs nothing at all, so the pipeline can run without the rest.
-LabelerName = Literal["claude", "laya", "ollama", "jev", "stub"]
+#: What the API lets a sort ask for. stub needs nothing at all, so the pipeline can run without the rest.
+#: Not jev: it only reads a ready-made work/jev.json, so it is offered on the command line alone.
+LabelerName = Literal["claude", "laya", "ollama", "stub"]
 StepName = Literal["scan", "dupes", "label", "apply"]
 
 
@@ -224,8 +219,6 @@ def _check_labeler(paths: Paths, name: str) -> None:
     """Checked before the job starts: a labeller that cannot run must not cost a whole scan first."""
     if name == "claude" and find_claude() is None:
         raise LabelerUnavailable(NOT_INSTALLED)
-    if name == "jev" and find_jev_key(paths) is None:
-        raise LabelerUnavailable(NO_JEV_KEY)
     if name == "laya" and not laya_installed():
         raise LabelerUnavailable(LAYA_NOT_INSTALLED)
     if name == "ollama":

@@ -13,15 +13,15 @@ def test_state_on_an_empty_install_reports_no_steps_done(client):
     assert s["job"]["running"] is False
 
 
-def test_state_reports_claude_and_jev_availability(client, monkeypatch):
+def test_state_reports_claude_availability(client, monkeypatch):
     monkeypatch.setattr("photosorter.api.routes_state.find_claude", lambda: "/bin/claude")
-    monkeypatch.setattr("photosorter.api.routes_state.find_jev_key", lambda paths: "k")
-    s = client.get("/api/state").json()
-    assert s["claude_cli"] is True and s["jev_key"] is True
+    assert client.get("/api/state").json()["claude_cli"] is True
     monkeypatch.setattr("photosorter.api.routes_state.find_claude", lambda: None)
-    monkeypatch.setattr("photosorter.api.routes_state.find_jev_key", lambda paths: None)
-    s = client.get("/api/state").json()
-    assert s["claude_cli"] is False and s["jev_key"] is False
+    assert client.get("/api/state").json()["claude_cli"] is False
+
+
+def test_state_has_no_jev_key(client):
+    assert "jev_key" not in client.get("/api/state").json()
 
 
 def test_state_reads_the_scan_from_the_slim_index_and_source_file(client, paths):
@@ -117,8 +117,13 @@ def test_settings_route_saves_and_state_reports(client, paths):
 
 def test_settings_keeps_other_keys(client, paths):
     write_json(paths.settings_file, {"other": 1})
-    client.post("/api/settings", json={"labeler": "jev"})
-    assert read_json(paths.settings_file) == {"other": 1, "labeler": "jev"}
+    client.post("/api/settings", json={"labeler": "laya"})
+    assert read_json(paths.settings_file) == {"other": 1, "labeler": "laya"}
+
+
+def test_settings_rejects_jev(client, paths):
+    assert client.post("/api/settings", json={"labeler": "jev"}).status_code == 422
+    assert not paths.settings_file.exists()
 
 
 def test_settings_rejects_stub_and_foreign_origin(client):

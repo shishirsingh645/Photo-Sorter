@@ -9,7 +9,7 @@ This repo sorts a camera roll into folders, finds duplicates, and shows it all o
 ## Ground rules (never break these)
 
 1. **Never move, rename or delete the user's original photos.** The tool only reads them and makes sorted copies. If they want duplicates deleted, show them `duplicates.csv` (written into the sorted folder) and let them do it.
-2. **Ask before anything that costs money.** Jev (TypeSafe) is billed per file, about 980 tokens each. Tell them the number of files and the token estimate, and wait for a yes. The dashboard asks the same question itself before a Jev run.
+2. **Ask before anything that costs money.** Say what it is, how many files and roughly what it costs, and wait for a yes. Nothing in this app bills per file today: Claude uses their own plan, Laya and Ollama are free, and Jev only reads answers already in `work/jev.json`.
 3. **Keep their photos private.** Never commit anything in `data/`, `demo/`, `peek/` or `work/`, or the `.env` file. `.gitignore` covers them; do not work around it, and check `git status` before every commit.
 4. One question at a time, with numbered options they can answer with a number.
 
@@ -44,7 +44,7 @@ If they do not have an export yet, explain:
 
 1. Scan: inventory, sha256, 256px previews plus 72px copies for the animation (skipped if the same folder was already scanned).
 2. Duplicates: identical files and look-alikes (bursts, re-saved screenshots).
-3. Labels: runs `claude -p` in the background, 4 at a time, about 90 files per call, using the person's own Claude plan. Under **Advanced**, "Who looks at the photos" lets them pick Laya or Ollama (free, on their computer, they look only at the 256px previews and send nothing off it) or Jev (paid). The pick is remembered in `work/settings.json`.
+3. Labels: runs `claude -p` in the background, 4 at a time, about 90 files per call, using the person's own Claude plan. Under **Advanced**, "Who looks at the photos" lets them pick Laya or Ollama (free, on their computer, they look only at the 256px previews and send nothing off it). Jev is not offered there. The pick is remembered in `work/settings.json`.
 4. Build folders: copies into `<their folder> (sorted)` or wherever they chose.
 
 Photos fly into their folders as labels come in. After sorting: **Sort with Claude** (or Space) replays the animation, **New sort** picks new folders, clicking a folder browses it, and a photo can be moved to another folder from the full-size view.
@@ -61,7 +61,7 @@ Address options: `?demo` shows a fake camera roll (run `photo-sorter demo` first
 | Labels (Claude) | `photo-sorter label` |
 | Labels (Laya, free) | `photo-sorter label --labeler laya` |
 | Labels (Ollama, free) | `photo-sorter label --labeler ollama` |
-| Labels (Jev, paid) | `photo-sorter label --labeler jev` (ask first, see rule 2) |
+| Labels (Jev, command line only) | `photo-sorter label --labeler jev` (reads answers already in `work/jev.json`; no key, nothing billed here) |
 | Build folders | `photo-sorter apply "<output folder>"` |
 | Everything | `photo-sorter sort "<photos folder>" --dest "<output folder>" [--limit 200] [--labeler laya]` (or `claude`, `ollama`, `jev`) |
 | Fake camera roll | `photo-sorter demo` |
@@ -76,7 +76,7 @@ The open dashboard refreshes itself when these run.
 ## If something breaks
 
 - Port 8765 busy: `photo-sorter serve --port 8766`.
-- "claude command not found" during sorting: Claude Code is not on PATH for the server. Restart `photo-sorter serve` from a terminal where `claude` works, or pick Jev under Advanced.
+- "claude command not found" during sorting: Claude Code is not on PATH for the server. Restart `photo-sorter serve` from a terminal where `claude` works, or pick Laya or Ollama under Advanced.
 - Laya says it is not installed: `Laya is not installed. In this folder run: pip install -e ".[laya]" and then start the sort again.` Run that, then press Start sorting again.
 - Ollama says it is not running: start the Ollama app (ollama.com), then try again.
 - Ollama says it does not have the model: run `ollama pull <model>` (default `qwen2.5vl:3b`), then try again.
@@ -87,7 +87,6 @@ The open dashboard refreshes itself when these run.
 - The page says the dashboard has not been built: `web/dist/` is missing. Run `npm ci` then `npm run build` inside `web/`.
 - The **Choose folder** button says the folder window is unavailable: Python has no `tkinter` (on Debian and Ubuntu, `sudo apt install python3-tk`). The setup card still lets them type a path.
 - HEIC photos fail to open: `pip install -U pillow-heif`.
-- Jev 401: the key in `.env` is wrong.
 
 ## Working on the code
 
@@ -114,7 +113,7 @@ The open dashboard refreshes itself when these run.
 
 - **Pipeline**: every step is a plain function in `photosorter/core/` (peek, scan, dupes, sheets, label, apply), so the CLI (`photosorter/__main__.py`) and the server run the same code. Each step reads the previous step's files in `data/` / `work/` and writes its own. Labellers are in `core/labelers/` behind `make_labeler`: `claude.py` and `choice.py` (reads the saved pick), plus the per-file ones (`perfile.py` is the shared loop, `laya.py` and `ollama.py` plug into it). The dashboard's labeller pick is saved in `work/settings.json` and used when `--labeler` is left out.
 - **Label merge order**: `work/overrides.json` (from **Move to**) beats everything; Jev wins at confidence ≥ 0.7 or where Claude gave nothing; otherwise Claude. Claude batches are cached in `work/labels/` (Laya and Ollama chunks too, named after the model, as `laya-default_0000.json`, `ollama-qwen2.5vl-3b_0000.json`) so runs resume; changing the folders or sample size invalidates that cache, and changing `LAYA_MODEL` or `OLLAMA_MODEL` starts fresh chunks.
-- **Re-sorting** deletes only files listed in the previous run's own `sorted.csv`, never anything else in the destination.
+- **Re-sorting** deletes only files listed in the previous run's own `sorted.csv`, never anything else in the destination. A listed copy the person changed since (size or modified time) is kept, with a fresh copy beside it.
 - **Server** (`photosorter/api/`): FastAPI, one job at a time via `JobRunner` in `photosorter/jobs.py` (daemon thread, cooperative cancel, talks to HTTP only through events). `/api/events` is SSE with per-tab bounded queues and throttled progress.
 - **Security checks you must keep**: binds `127.0.0.1`; Host header check on every request (DNS rebinding); Origin check on every mutating request; record/file/move routes require the file's sha256 alongside its id (ids are inventory positions and go stale after a rescan); paths are resolved and contained before opening.
 - **Dashboard** (`web/src/`): `state/` is a pure reducer with modes loading/setup/running/done; `hooks/useJobEvents` follows SSE, reconnects after 900 ms, falls back to polling `/api/state`; `api/` tells 409 from 400 by status, never by message text; `styles/tokens.css` is copied byte for byte from the reference.

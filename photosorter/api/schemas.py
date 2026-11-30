@@ -47,7 +47,6 @@ class AppState(BaseModel):
     files: int = 0
     bytes: int = 0
     steps: StepFlags
-    jev_key: bool
     claude_cli: bool
     overrides: int = 0
     job: JobState
@@ -63,4 +62,4 @@ class AppState(BaseModel):
 
 
 class SettingsIn(BaseModel):
-    labeler: Literal["claude", "laya", "ollama", "jev"]
+    labeler: Literal["claude", "laya", "ollama"]

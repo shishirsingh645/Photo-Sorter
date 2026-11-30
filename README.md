@@ -70,7 +70,7 @@ On Debian and Ubuntu, `sudo apt install python3-tk` enables the **Choose folder*
 |---|---|
 | **Sort with Claude** (top bar) | Before sorting: asks for anything missing, then starts. After sorting: replays the animation. |
 | **New sort** | Pick a new photos folder and a new place for the copies. |
-| **Advanced** (setup card) | See the folders that will be made, remove any, or press **+** to add your own. Choose who looks at the photos (Claude, Laya, Ollama or Jev; your pick is remembered). Try 200 random files first. |
+| **Advanced** (setup card) | See the folders that will be made, remove any, or press **+** to add your own. Choose who looks at the photos (Claude, Laya or Ollama; your pick is remembered). Try 200 random files first. |
 | **Click a folder** | Browse everything in it. Click a photo for the full size, flip with the arrow keys, and **Move to** another folder if it is wrong. |
 | **Edit folders** | Rename folders and describe what goes in each. |
 | **Open sorted folder** | Opens the result in File Explorer, Finder or your file manager. |
@@ -79,21 +79,21 @@ On Debian and Ubuntu, `sudo apt install python3-tk` enables the **Choose folder*
 
 ### Who labels your photos
 
-Under **Advanced**, "Who looks at the photos" has four options. The pick is remembered for next time (it is saved in `work/settings.json`). On the command line, `--labeler claude|laya|ollama|jev` does the same, and without it the saved pick is used.
+Under **Advanced**, "Who looks at the photos" has three options: Claude, Laya and Ollama. The pick is remembered for next time (it is saved in `work/settings.json`). On the command line, `--labeler claude|laya|ollama` does the same, and without it the saved pick is used. Jev is on the command line only, and only when you type `--labeler jev`.
 
-| | Claude (default) | Laya (free, on your computer) | Ollama (free, on your computer) | Jev (optional) |
+| | Claude (default) | Laya (free, on your computer) | Ollama (free, on your computer) | Jev (command line only) |
 |---|---|---|---|---|
-| What | Claude Code reads contact sheets of 30 previews | Laya's vision reader, one photo at a time | Any vision model you run in [Ollama](https://ollama.com), one photo at a time | [TypeSafe's](https://typesafe.ai) Jev image model, one question per file |
-| Cost | Included in your Claude plan | Free | Free | Billed per file, about 980 tokens each. The dashboard shows an estimate and asks first |
-| Setup | Nothing | `pip install -e ".[laya]"` (about 1 GB; the first sort also downloads the reader) | Install the Ollama app, then `ollama pull qwen2.5vl:3b` (a few GB) | Put `JEV_KEY=your-key` in a `.env` file in this folder |
-| Speed | Batches of about 90 files | About 0.7 s a photo on a CPU, after about 7 s to load | Depends on your computer and the model | One call per file |
-| Photos leave your computer | Previews go to Claude Code | No | No | Previews go to TypeSafe |
+| What | Claude Code reads contact sheets of 30 previews | Laya's vision reader, one photo at a time | Any vision model you run in [Ollama](https://ollama.com), one photo at a time | Reads answers you already have in `work/jev.json`; it calls nothing |
+| Cost | Included in your Claude plan | Free | Free | Nothing is billed here |
+| Setup | Nothing | `pip install -e ".[laya]"` (about 1 GB; the first sort also downloads the reader) | Install the Ollama app, then `ollama pull qwen2.5vl:3b` (a few GB) | No key. Put the answers in `work/jev.json`, then run with `--labeler jev` |
+| Speed | Batches of about 90 files | About 0.7 s a photo on a CPU, after about 7 s to load | Depends on your computer and the model | Instant: it only reads a file |
+| Photos leave your computer | Previews go to Claude Code | No | No | No |
 
 Laya is new here and still being checked: in our one test with its default small model it sent every photo to the catch-all folder. Try 200 random files first, and look before trusting it.
 
 Laya and Ollama only look at the small previews the scan already made, never your originals. A photo they are unsure about goes to the last folder of its kind (the catch-all), and the sort log says how many that was. Changing `LAYA_MODEL` or `OLLAMA_MODEL` starts the labelling fresh instead of reusing the old model's answers.
 
-Optional settings, in your environment or in `.env`:
+Optional settings, in your environment:
 
 | Setting | What it does |
 |---|---|
@@ -117,7 +117,7 @@ Add these to the address, for example `http://127.0.0.1:8765/?demo&auto&d=20`:
 
 - The dashboard only listens on `127.0.0.1`, so nothing else on your network can reach it.
 - Previews, labels and the file list stay in `data/`, `demo/`, `peek/` and `work/`, which git ignores.
-- With Claude, small previews are read by Claude Code the same way as anything else you share with it. With Jev, a 280px preview of each file goes to TypeSafe's API. Originals never leave your computer.
+- With Claude, small previews are read by Claude Code the same way as anything else you share with it. Originals never leave your computer.
 - With Laya or Ollama, nothing leaves your computer at all. Photo Sorter only talks to Ollama on `127.0.0.1`, even if your computer is set to use a proxy.
 
 ## For developers
@@ -173,9 +173,9 @@ Every step is a plain function in `photosorter/core/`, so the command line and t
 | **label** | `core/labelers/` | Asks a labeller to put each file in one of your folders. See below. | `work/labels/`, `data/labels.json` |
 | **apply** | `core/apply.py` | Merges the labels, then copies the files into `<dest>/<folder>/`. Duplicates go to a review folder. Originals are never touched. | the sorted folders, `sorted.csv`, `duplicates.csv` |
 
-**Labellers.** The default runs `claude -p` against the contact sheets, three sheets per batch. Each finished batch is cached in `work/labels/`, so a 100,000-file run can be stopped and resumed across days without paying for the same batch twice. Three batches failing in a row for the same reason (sign-in, quota) stops the run rather than burning through the queue. The optional Jev labeller reads `work/jev.json`; its answer is used at a confidence of 0.7 or above, or wherever Claude gave no answer. Your own corrections (`work/overrides.json`, written when you use **Move to**) always win.
+**Labellers.** The default runs `claude -p` against the contact sheets, three sheets per batch. Each finished batch is cached in `work/labels/`, so a 100,000-file run can be stopped and resumed across days without paying for the same batch twice. Three batches failing in a row for the same reason (sign-in, quota) stops the run rather than burning through the queue. The command-line-only Jev labeller reads `work/jev.json`; its answer is used at a confidence of 0.7 or above, or wherever Claude gave no answer. Your own corrections (`work/overrides.json`, written when you use **Move to**) always win.
 
-**Re-sorting is safe.** A rebuild deletes only the files that the previous run's own `sorted.csv` lists, and then removes folders it left empty. Changing the set of folders, or the sample size, invalidates the cached labels so a stale label is never applied.
+**Re-sorting is safe.** A rebuild deletes only the files that the previous run's own `sorted.csv` lists, and then removes folders it left empty. A copy you changed in the sorted folder since the last run is kept as it is, with a fresh copy beside it. Changing the set of folders, or the sample size, invalidates the cached labels so a stale label is never applied.
 
 ### The server
 
@@ -231,7 +231,6 @@ The server is built for a single user on a single machine.
 | `work/` | Contact sheets, cached label batches, your overrides, your saved labeller pick (`settings.json`), optional Jev output. | no |
 | `peek/`, `demo/` | Previews from the folder you are about to sort; the fake demo library. | no |
 | `categories.json` | Your folder list. | yes |
-| `.env` | `JEV_KEY`, if you use Jev. | no |
 | `<dest>/` | The sorted copies, `sorted.csv` and `duplicates.csv`. | n/a |
 
 ## Testing and status
@@ -248,7 +247,7 @@ Passing tests do not cover everything. The folder picker, "Show in File Explorer
 
 ## Known limitations
 
-- The Jev labeller only reads `work/jev.json`; it does not yet call the paid API.
+- The Jev labeller only reads `work/jev.json`; it does not call the paid API, so it is on the command line only, not in the dashboard.
 - A library of more than 320 files shares tiles on the sphere, and a photo can fly out of a tile that is showing a different photo.
 - "Show in file manager" opens the folder on Linux but cannot select the file.
 - `serve --dev` expects the server on port 8765.

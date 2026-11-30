@@ -566,10 +566,6 @@
           "steps": {
             "$ref": "#/components/schemas/StepFlags"
           },
-          "jev_key": {
-            "type": "boolean",
-            "title": "Jev Key"
-          },
           "claude_cli": {
             "type": "boolean",
             "title": "Claude Cli"
@@ -629,7 +625,6 @@
         "required": [
           "categories",
           "steps",
-          "jev_key",
           "claude_cli",
           "job",
           "platform",
@@ -959,7 +954,6 @@
                   "claude",
                   "laya",
                   "ollama",
-                  "jev",
                   "stub"
                 ]
               },
@@ -990,8 +984,7 @@
             "enum": [
               "claude",
               "laya",
-              "ollama",
-              "jev"
+              "ollama"
             ],
             "title": "Labeler"
           }
@@ -1020,7 +1013,6 @@
                   "claude",
                   "laya",
                   "ollama",
-                  "jev",
                   "stub"
                 ]
               },

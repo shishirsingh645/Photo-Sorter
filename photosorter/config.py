@@ -107,6 +107,11 @@ class Paths:
         return self.work / "jev.json"
 
     @property
+    def rekey_file(self) -> Path:
+        """Old file id -> sha256, kept from a scan's start until its new ids are known."""
+        return self.work / "rekey.json"
+
+    @property
     def categories_fingerprint_file(self) -> Path:
         return self.labels / ".categories"
 

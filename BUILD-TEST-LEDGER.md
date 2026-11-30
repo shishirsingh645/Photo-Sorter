@@ -27,7 +27,7 @@ Last green suite: 206 tests, at 6101836 (end of Plan 1).
 | P3 T4 — setup card, Advanced panel, estimates | `components/SetupCard.tsx`, `AdvancedPanel.tsx`, `estimates.ts` | `web/src/components/SetupCard.test.tsx`, `estimates.test.ts` |
 | P3 T5 — animation layer: sphere, fly, loop, confetti, player | `anim/`, `components/Stage.tsx`, `state/board.ts` | `web/src/anim/{sphere,fly,player}.test.ts`, `components/Stage.test.tsx`, `state/board.test.ts` |
 | P3 T6 — running panel and done panel | `components/RunCard.tsx`, `DonePanel.tsx`, `progress.ts` | `web/src/components/{RunCard,DonePanel}.test.tsx`, `progress.test.ts` |
-| P3 T7 — dialogs: folders, browse, lightbox, paid confirm | `components/Dialog.tsx`, `FoldersDialog.tsx`, `BrowseDialog.tsx`, `Lightbox.tsx`, `PaidConfirm.tsx` | `web/src/components/{Dialog,FoldersDialog,BrowseDialog,Lightbox,PaidConfirm}.test.tsx` |
+| P3 T7 — dialogs: folders, browse, lightbox | `components/Dialog.tsx`, `FoldersDialog.tsx`, `BrowseDialog.tsx`, `Lightbox.tsx` | `web/src/components/{Dialog,FoldersDialog,BrowseDialog,Lightbox}.test.tsx` |
 | P3 T8 — assembly, demo mode, URL parameters, built `web/dist` (the 20-row parity sweep is deferred by ruling P3-4) | `App.tsx`, `demo.ts`, `state/library.ts`, `styles/components.css`, `web/dist/` | `web/src/App.test.tsx` (including the live-sort tests), `demo.test.ts`, `state/library.test.ts`, `styles/components.test.ts` |
 | P3 T8 final-review fixes (state refresh, inventory cache, sphere anchor, demo lightbox, dev proxy, reduced motion) | `App.tsx`, `anim/sphere.ts`, `components/{Stage,Lightbox,BrowseDialog}.tsx`, `vite.config.ts`, `photosorter/api/app.py` | the files above, plus `tests/api/test_origin_guard.py` (security-sensitive: the Origin guard's dev-only allowance) |
 | P3 T9 — platform support document (no automated test: a manual pass on real hardware, not yet performed; every row in `docs/platform-support.md` is marked written, not yet verified) | `docs/platform-support.md` | no automated suite; a manual pass on real hardware is outstanding (see To test at the end) |
@@ -51,7 +51,9 @@ Known gaps:
 - `SEC_PER_FILE` in `web/src/estimates.ts` is not yet checked against the real timings above.
 - First download of Laya's reader behind a proxy: not tried.
 - macOS and Linux: nothing run.
+- `COLOUR_MAX_DIFF = 24` in `core/dupes.py` (the look-alike colour check) is unverified on real bursts: tested only on synthetic images.
 - Laya's default reader with 10 folders sent all 50 synthetic test images to the catch-all folder (see the 50-photo row).
+- If rekey.json cannot be rewritten right after a moves file was re-keyed (disk full, file held by antivirus), the next scan re-applies the map to that file once. Rare; not fixed.
 
 ## Still to build
 
