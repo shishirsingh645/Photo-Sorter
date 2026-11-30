@@ -175,7 +175,7 @@ Every step is a plain function in `photosorter/core/`, so the command line and t
 
 **Labellers.** The default runs `claude -p` against the contact sheets, three sheets per batch. Each finished batch is cached in `work/labels/`, so a 100,000-file run can be stopped and resumed across days without paying for the same batch twice. Three batches failing in a row for the same reason (sign-in, quota) stops the run rather than burning through the queue. The command-line-only Jev labeller reads `work/jev.json`; its answer is used at a confidence of 0.7 or above, or wherever Claude gave no answer. Your own corrections (`work/overrides.json`, written when you use **Move to**) always win.
 
-**Re-sorting is safe.** A rebuild deletes only the files that the previous run's own `sorted.csv` lists, and then removes folders it left empty. Changing the set of folders, or the sample size, invalidates the cached labels so a stale label is never applied.
+**Re-sorting is safe.** A rebuild deletes only the files that the previous run's own `sorted.csv` lists, and then removes folders it left empty. A copy you changed in the sorted folder since the last run is kept as it is, with a fresh copy beside it. Changing the set of folders, or the sample size, invalidates the cached labels so a stale label is never applied.
 
 ### The server
 
