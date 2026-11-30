@@ -224,8 +224,12 @@ def _process(rec_id: int, path: Path, paths: Paths, cancel: threading.Event | No
                 rec.phash = str(imagehash.phash(thumb))
         else:
             with Image.open(plat.long_path(path)) as im:
-                im = ImageOps.exif_transpose(im)
+                # full size from the header: draft() below makes the decoded image smaller
                 rec.w, rec.h = im.size
+                if im.getexif().get(0x0112) in (5, 6, 7, 8):
+                    rec.w, rec.h = rec.h, rec.w
+                im.draft("RGB", (512, 512))  # JPEG only: decode at 1/2..1/8 scale; a no-op for other formats
+                im = ImageOps.exif_transpose(im)
                 thumb = _save_previews(im, paths, rec_id)
             rec.phash = str(imagehash.phash(thumb))  # default hash_size=8: exactly 16 hex chars
     except Exception:  # noqa: BLE001 - recorded on the record, never re-raised

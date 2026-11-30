@@ -294,3 +294,35 @@ def test_no_moves_no_rekey_file(tmp_path, paths, monkeypatch):
     assert paths.rekey_file not in written
     assert not paths.rekey_file.exists()
     assert not paths.overrides_file.exists()
+
+
+def test_large_jpeg_keeps_full_size(src, paths):
+    make_jpeg(src / "big.jpg", size=(4000, 3000))
+    [rec] = scan_folder(src, paths)
+    assert (rec.w, rec.h) == (4000, 3000)
+    with Image.open(paths.thumbs / f"{rec.id}.jpg") as t:
+        assert t.size == (256, 256)
+
+
+def test_rotated_jpeg_keeps_full_turned_size(src, paths):
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    Image.new("RGB", (4000, 3000), "blue").save(src / "turned.jpg", exif=exif.tobytes())
+    [rec] = scan_folder(src, paths)
+    assert (rec.w, rec.h) == (3000, 4000)
+
+
+def test_large_jpeg_is_decoded_reduced(src, paths, monkeypatch):
+    make_jpeg(src / "big.jpg", size=(4000, 3000))
+    from PIL import JpegImagePlugin
+
+    calls = []
+    real = JpegImagePlugin.JpegImageFile.draft  # JPEG overrides Image.draft, so spy on the override
+
+    def spy(self, mode, size):
+        calls.append((mode, size))
+        return real(self, mode, size)
+
+    monkeypatch.setattr(JpegImagePlugin.JpegImageFile, "draft", spy)
+    scan_folder(src, paths)
+    assert ("RGB", (512, 512)) in calls
