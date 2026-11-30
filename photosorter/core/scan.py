@@ -244,39 +244,69 @@ def _process(rec_id: int, path: Path, paths: Paths, cancel: threading.Event | No
     return rec
 
 
+def _rekey_targets(paths: Paths) -> dict[str, Path]:
+    return {"overrides": paths.overrides_file, "jev": paths.jev_file}
+
+
 def remember_ids(paths: Paths) -> None:
-    """Before a rescan, note which photo each old id was, so hand moves and Jev answers can follow it."""
+    """Before a rescan, note which photo each old id was, so hand moves and Jev answers can follow it.
+
+    `pending` names the files still on old ids, so a re-key that stops half-way never re-applies the map.
+    """
     if paths.rekey_file.exists():  # an earlier scan was stopped before re-keying; its map is still the right one
         return
-    if not (paths.overrides_file.exists() or paths.jev_file.exists()):
+    pending = [name for name, f in _rekey_targets(paths).items() if f.exists()]
+    if not pending:
         return
     old = read_json(paths.inventory_file)
     if not isinstance(old, list):
         return
-    write_json(paths.rekey_file, {str(d["id"]): d["sha256"] for d in old if d.get("sha256")})
+    write_json(paths.rekey_file, {"map": {str(d["id"]): d["sha256"] for d in old if d.get("sha256")},
+                                  "pending": pending})
 
 
 def rekey_by_sha(paths: Paths, new_records: list[FileRecord]) -> None:
-    """Move overrides.json and jev.json from old ids to new ids by file content. Unmatched entries are dropped."""
+    """Move overrides.json and jev.json from old ids to new ids by file content. Unmatched entries are dropped.
+
+    A file that could not be read (locked) or written stays in `pending` for the next scan; a write error is
+    re-raised once the other files are done.
+    """
     if not paths.rekey_file.exists():
         return
-    old_sha = read_json(paths.rekey_file)
-    if not isinstance(old_sha, dict):  # damaged: drop it so the next scan can write a fresh one
-        paths.rekey_file.unlink(missing_ok=True)
+    saved = read_json(paths.rekey_file)
+    if isinstance(saved, dict) and "map" not in saved:  # flat {id: sha} from an earlier commit of this branch
+        saved = {"map": saved, "pending": ["overrides", "jev"]}
+    if not isinstance(saved, dict) or not isinstance(saved.get("map"), dict):
+        paths.rekey_file.unlink(missing_ok=True)  # damaged: drop it so the next scan can write a fresh one
         return
+    old_sha, targets = saved["map"], _rekey_targets(paths)
+    pending = [n for n in saved.get("pending", []) if n in targets]
     new_ids: dict[str, list[int]] = {}
     for r in new_records:
         if r.sha256:
             new_ids.setdefault(r.sha256, []).append(r.id)
-    for f in (paths.overrides_file, paths.jev_file):
+    write_error: OSError | None = None
+    for name in list(pending):
+        f = targets[name]
         try:
             old = read_json(f, strict=True)
-        except (ValueError, OSError):
-            continue  # a damaged file is left exactly as it is
-        if not isinstance(old, dict):
-            continue
-        write_json(f, {str(i): v for k, v in old.items() for i in new_ids.get(old_sha.get(k, ""), [])})
-    paths.rekey_file.unlink(missing_ok=True)
+        except OSError:
+            continue  # locked for now: try again on the next scan
+        except ValueError:
+            old = None  # a damaged file is left exactly as it is
+        if isinstance(old, dict):
+            try:
+                write_json(f, {str(i): v for k, v in old.items() for i in new_ids.get(old_sha.get(k, ""), [])})
+            except OSError as e:
+                write_error = e
+                continue
+        pending.remove(name)
+        if pending:  # recorded at once, so a failure on the next file cannot re-apply the map to this one
+            write_json(paths.rekey_file, {"map": old_sha, "pending": pending})
+    if not pending:
+        paths.rekey_file.unlink(missing_ok=True)
+    if write_error is not None:
+        raise write_error
 
 
 def scan_folder(
