@@ -11,7 +11,7 @@ A modernized, cross-platform replica of [claude-photo-sorter](https://github.com
 
 ## Status
 
-The command-line engine, the server and the dashboard are all written. **Almost nothing has been verified on real hardware yet.** Laya has had one real CPU run on Windows (see [`BUILD-TEST-LEDGER.md`](BUILD-TEST-LEDGER.md)); every other platform behaviour is written but not run. The automated test suites do pass (458 Python and 231 dashboard tests), but they use fakes for the operating system, so they say nothing about the folder picker or the file manager. [`docs/platform-support.md`](docs/platform-support.md) lists each platform-specific behaviour (folder picker, copy, show in Explorer, and so on) with what to check and what the result should be. [`BUILD-TEST-LEDGER.md`](BUILD-TEST-LEDGER.md) records what has and has not been run.
+The command-line engine, the server and the dashboard are all written. **Almost nothing has been verified on real hardware yet.** Laya has had one real CPU run on Windows (see [`BUILD-TEST-LEDGER.md`](BUILD-TEST-LEDGER.md)); every other platform behaviour is written but not run. The automated test suites do pass (480 Python and 228 dashboard tests), but they use fakes for the operating system, so they say nothing about the folder picker or the file manager. [`docs/platform-support.md`](docs/platform-support.md) lists each platform-specific behaviour (folder picker, copy, show in Explorer, and so on) with what to check and what the result should be. [`BUILD-TEST-LEDGER.md`](BUILD-TEST-LEDGER.md) records what has and has not been run.
 
 ## Install and run
 
@@ -112,6 +112,55 @@ Add these to the address, for example `http://127.0.0.1:8765/?demo&auto&d=20`:
 | `?d=20` | How long the replay takes, in seconds (12 by default). Slower is better for screen recording. |
 | `?auto` | Replays by itself once a finished sort is showing. |
 | `?source=D:\Pictures\Trip&dest=D:\Pictures\Trip (sorted)` | Fills both folders in, ready to press Start. Leave `dest` out to use `<source> (sorted)`. |
+
+## Moves, edits and rescans
+
+- **Move to** saves your choice in `work/overrides.json`. Your choice always wins over any labeller.
+- If you scan the folder again after adding or removing photos, your moves and any Jev answers follow their photo, matched by its contents (SHA-256), not by its position in the list. A photo that is no longer in the folder loses its move.
+- A scan that you stop half-way keeps this map, so the next scan still moves your photos to the right places.
+- If the disk fills up or a file is locked while a scan is saving these moves, the scan stops with a message, and the next scan finishes the job.
+- One rare case is not yet handled: if the disk fills up in the moment between two saves, the next scan can apply the same move twice. This is recorded in [`BUILD-TEST-LEDGER.md`](BUILD-TEST-LEDGER.md).
+- You can edit a copy in the sorted folder (crop it, fix the colours, and so on). When you sort again, your edited copy is kept, and a fresh copy is written beside it. An edited copy is one whose size or date has changed since the last sort.
+- You cannot change the list of folders while a sort is running. Stop the sort, or wait for it to finish, then change the folders.
+
+## Duplicates and review
+
+- **Identical files** (the same SHA-256) are always grouped.
+- **Look-alikes** (bursts, re-saved screenshots) are grouped when their perceptual hashes are within a distance of 4 and their colours match. Photos of different colours are not grouped, even when their shapes look alike, so plain pictures of a blank wall or a dark pocket shot are kept apart.
+- Screenshots (PNG files) must also match pixel by pixel on the small preview, so two different screens of the same app are not called copies.
+- In each group the largest file is kept (then the shortest name). The others go to `_Review/duplicates` in the sorted folder, and `duplicates.csv` lists which copy was kept.
+- Nothing is deleted for you. Look at `duplicates.csv` and delete what you do not want yourself.
+
+## The sorted folder
+
+| File or folder | What it is |
+|---|---|
+| `<folder name>/` | One folder per category from your folder list, holding copies of the photos sorted into it. |
+| `_Review/unsorted/` | Photos that did not fit any folder. Look at them and move them yourself. |
+| `_Review/duplicates/` | Extra copies from a duplicate group (see above). |
+| `sorted.csv` | One row per copy: its name, folder, the original's path, size and date. Photo Sorter uses it on the next sort, and only deletes copies it lists there. |
+| `duplicates.csv` | Each duplicate, the copy kept for it, and both paths. |
+
+The originals are never moved, renamed or deleted, and never written to.
+
+## Troubleshooting
+
+| What you see | What to do |
+|---|---|
+| `Laya is not installed. In this folder run: pip install -e ".[laya]" and then start the sort again.` | Run that command in the folder, then press **Start sorting** again. |
+| `Ollama is not running. Start the Ollama app first (ollama.com), then try again.` | Start the Ollama app, then try again. |
+| `Ollama does not have the model … yet. Run: ollama pull …` | Run that command, then try again. |
+| `Photo Sorter only talks to Ollama on this computer…` | `OLLAMA_HOST` points somewhere else. Set it to `http://127.0.0.1:11434`, or leave it out. |
+| `Claude Code is not installed, or this app cannot find it.` | Install Claude Code, run `claude` once in a terminal to sign in, then try again. Or pick Laya or Ollama under **Advanced**. |
+| `Only N of M files could be given a folder…` | Labelling did not reach 95%. Finished work is kept. Run it again. |
+| `The results could not be saved in the work folder…` | Check that the disk has space and that the `work` folder is not open in another program, then run again. |
+| The dashboard does not open, because another program uses port 8765 | Run `photo-sorter serve --port 8766` and open the address it shows. |
+| The page says the dashboard has not been built | Run `npm ci` and then `npm run build` inside `web/`. |
+| **Choose folder** says the folder window is unavailable | Python has no `tkinter`. On Debian or Ubuntu, `sudo apt install python3-tk`. You can still type a path. |
+| HEIC photos will not open | `pip install -U pillow-heif`. |
+| A batch failed while sorting | Press **Start sorting** again. Finished batches are kept. |
+
+A photo Laya or Ollama is unsure about goes to the last folder of its kind. If most photos end up there, the sort log will say so: try Claude, fewer folders, or a bigger model.
 
 ## Privacy
 
@@ -241,7 +290,7 @@ cd web && npm test        # the dashboard
 cd web && npx tsc --noEmit
 ```
 
-At the last run on `main`, `pytest` reported 443 passed and 3 skipped, `npm test` reported 227 passed, and the type check was clean.
+At the last run on `main`, `pytest` reported 480 passed and 3 skipped, `npm test` reported 228 passed, and the type check was clean. One test, `tests/api/test_jobs_routes.py::test_changing_the_limit_forces_a_rescan`, sometimes fails on the Windows test machine and passes when run again; it has not been traced yet.
 
 Passing tests do not cover everything. The folder picker, "Show in File Explorer", "Open sorted folder", a destination on another drive, and non-ASCII filenames have never been exercised on real hardware, on any platform. `docs/platform-support.md` lists each one with what to do and what to expect. The 20-row visual parity check against the reference dashboard has not been done either. `BUILD-TEST-LEDGER.md` records what has and has not been run.
 
@@ -258,7 +307,7 @@ Passing tests do not cover everything. The folder picker, "Show in File Explorer
 | | |
 |---|---|
 | `docs/superpowers/specs/` | The design spec: what is being built and why. |
-| `docs/superpowers/plans/` | The three build plans: the core engine, the API server, the dashboard. |
+| `docs/superpowers/plans/` | The build plans: the core engine, the API server, the dashboard, the free local labellers, and the repo audit fixes. |
 | `docs/platform-support.md` | Every platform-specific behaviour, and how to verify it. |
 | `BUILD-TEST-LEDGER.md` | What has been built, and what has actually been run. |
 | `CLAUDE.md`, `AGENTS.md` | Rules and conventions for contributors and coding agents. |
