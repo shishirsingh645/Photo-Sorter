@@ -268,8 +268,8 @@ def remember_ids(paths: Paths) -> None:
 def rekey_by_sha(paths: Paths, new_records: list[FileRecord]) -> None:
     """Move overrides.json and jev.json from old ids to new ids by file content. Unmatched entries are dropped.
 
-    A file that could not be read (locked) or written stays in `pending` for the next scan; a write error is
-    re-raised once the other files are done.
+    A file that could not be read (locked) or written stays in `pending` for the next scan, and the first such
+    error is re-raised once the other files are done, so the scan stops before anything uses the old ids.
     """
     if not paths.rekey_file.exists():
         return
@@ -285,28 +285,29 @@ def rekey_by_sha(paths: Paths, new_records: list[FileRecord]) -> None:
     for r in new_records:
         if r.sha256:
             new_ids.setdefault(r.sha256, []).append(r.id)
-    write_error: OSError | None = None
+    error: OSError | None = None
     for name in list(pending):
         f = targets[name]
         try:
             old = read_json(f, strict=True)
-        except OSError:
-            continue  # locked for now: try again on the next scan
+        except OSError as e:  # locked for now: stays pending, and the scan stops so apply never reads old ids
+            error = error or e
+            continue
         except ValueError:
             old = None  # a damaged file is left exactly as it is
         if isinstance(old, dict):
             try:
                 write_json(f, {str(i): v for k, v in old.items() for i in new_ids.get(old_sha.get(k, ""), [])})
             except OSError as e:
-                write_error = e
+                error = error or e
                 continue
         pending.remove(name)
         if pending:  # recorded at once, so a failure on the next file cannot re-apply the map to this one
             write_json(paths.rekey_file, {"map": old_sha, "pending": pending})
     if not pending:
         paths.rekey_file.unlink(missing_ok=True)
-    if write_error is not None:
-        raise write_error
+    if error is not None:
+        raise error
 
 
 def scan_folder(

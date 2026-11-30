@@ -338,7 +338,8 @@ def test_locked_overrides_kept_pending(tmp_path, paths, monkeypatch):
             raise PermissionError("locked")
         return real_read(p, default, strict=strict)
     monkeypatch.setattr(scan_mod, "read_json", read_once_locked)
-    scan_folder(b, paths)
+    with pytest.raises(OSError):
+        scan_folder(b, paths)
     assert read_json(paths.overrides_file) == {"0": "pets"}
     assert read_json(paths.rekey_file)["pending"] == ["overrides"]
     scan_folder(b, paths)

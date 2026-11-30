@@ -53,6 +53,7 @@ Known gaps:
 - macOS and Linux: nothing run.
 - `COLOUR_MAX_DIFF = 24` in `core/dupes.py` (the look-alike colour check) is unverified on real bursts: tested only on synthetic images.
 - Laya's default reader with 10 folders sent all 50 synthetic test images to the catch-all folder (see the 50-photo row).
+- If rekey.json cannot be rewritten right after a moves file was re-keyed (disk full, file held by antivirus), the next scan re-applies the map to that file once. Rare; not fixed.
 
 ## Still to build
 
