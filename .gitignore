@@ -4,6 +4,18 @@ demo/
 peek/
 work/
 .env
+.env.*
+!.env.example
+
+# keys, credentials and local agent settings never go in git
+*.pem
+*.key
+*.pfx
+credentials*.json
+secrets*.json
+.codex/
+.mcp.json
+.claude/settings.local.json
 
 # python
 .venv/
