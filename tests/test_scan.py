@@ -409,3 +409,19 @@ def test_large_jpeg_is_decoded_reduced(src, paths, monkeypatch):
     monkeypatch.setattr(JpegImagePlugin.JpegImageFile, "draft", spy)
     scan_folder(src, paths)
     assert ("RGB", (512, 512)) in calls
+
+
+def test_a_scan_that_dies_leaves_no_inventory_for_the_next_run_to_trust(src, paths, monkeypatch):
+    from photosorter.core.scan import scan_is_current
+
+    make_jpeg(src / "a.jpg")
+    scan_folder(src, paths)
+    assert scan_is_current(paths, src, 0)
+
+    def boom(*a, **k):
+        raise RuntimeError("killed")
+
+    monkeypatch.setattr(scan_mod, "_process", boom)
+    with pytest.raises(RuntimeError):
+        scan_folder(src, paths)  # the previews are wiped before the first file is looked at
+    assert not scan_is_current(paths, src, 0)

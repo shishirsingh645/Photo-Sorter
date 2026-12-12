@@ -328,6 +328,10 @@ def scan_folder(
             f"There is not enough free space for the previews: about {needed // 1_000_000} MB is needed "
             f"but only {free // 1_000_000} MB is free. Please free up some space and try again."
         )
+    # The previews are about to go, so the old inventory must go first: if this scan dies half-way, the next
+    # run must not take a stale inventory for a finished one and label files whose previews are gone.
+    for stale in (paths.inventory_file, paths.slim_file, paths.source_file):
+        stale.unlink(missing_ok=True)
     for d in (paths.thumbs, paths.mini):
         shutil.rmtree(d, ignore_errors=True)
         d.mkdir(parents=True)
@@ -349,10 +353,7 @@ def scan_folder(
         on_progress(0, 0)
     records.sort(key=lambda r: r.id)
     if cancel is not None and cancel.is_set():
-        # the previews were wiped, so an older inventory would point at files that no longer exist
-        for stale in (paths.inventory_file, paths.slim_file, paths.source_file):
-            stale.unlink(missing_ok=True)
-        return records
+        return records  # the old inventory was already removed above, with the previews it described
     write_json(paths.inventory_file, [r.to_dict() for r in records])
     write_json(paths.slim_file, [r.slim() for r in records])
     rekey_by_sha(paths, records)
