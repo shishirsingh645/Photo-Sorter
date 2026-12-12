@@ -30,7 +30,8 @@ def serve(paths: Paths, port: int, dev: bool, open_browser: bool) -> int:
     # Bind first and read the port back: --port 0 lets the OS choose, and the app's Origin/Host allow-list must
     # be built from the port that is really bound.
     port = sock.getsockname()[1]
-    config = uvicorn.Config(create_app(paths, port=port, runner=JobRunner(paths), dev=dev), host=LOOPBACK, port=port, log_level="warning")
+    app = create_app(paths, port=port, runner=JobRunner(paths), dev=dev)
+    config = uvicorn.Config(app, host=LOOPBACK, port=port, log_level="warning")
     url = f"http://{LOOPBACK}:{port}/"
     print(f"Photo Sorter is running at {url}  (Ctrl+C to stop)")
     if open_browser:
