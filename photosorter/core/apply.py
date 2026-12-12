@@ -102,7 +102,10 @@ def merge_labels(
         rid = str(r.id)
         key = claude.get(rid)
         j = jev.get(rid)
-        if j and (key is None or j.get("confidence", 0) >= JEV_MIN_CONFIDENCE):
+        if not (isinstance(j, dict) and isinstance(j.get("key"), str)):
+            j = None  # a hand-edited jev.json must not crash the last step after an hour of labelling
+        conf = j.get("confidence", 0) if j else 0
+        if j and (key is None or (isinstance(conf, int | float) and conf >= JEV_MIN_CONFIDENCE)):
             key = j["key"]
         if key is None:
             out.missing += 1
