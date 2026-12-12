@@ -432,3 +432,9 @@ def test_mtime_within_two_seconds_counts_as_unchanged(world):
     os.utime(copy, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))  # same size, touched later: kept
     assert run(world).kept_edited == 1
     assert (world["dest"] / "Food and drinks" / "orig__3.jpg").exists()
+
+
+@pytest.mark.parametrize("bad", [{"key": "food", "confidence": "0.9"}, {"confidence": 0.9}, "food", None])
+def test_a_damaged_jev_answer_is_ignored_instead_of_crashing(bad):
+    # Claude's answer stands; a malformed Jev entry must not raise at the very end of a sort.
+    assert merge_labels([rec(0)], {"0": "food"}, {"0": bad}, {}, CATS).labels["0"] == "food"
