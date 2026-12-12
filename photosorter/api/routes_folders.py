@@ -78,6 +78,7 @@ def peek(body: PeekIn, request: Request) -> dict:
 
 
 _pick_lock = threading.Lock()
+_move_lock = threading.Lock()  # /api/move reads, edits and rewrites whole files; two at once would drop a move
 
 
 @router.post("/api/pick")
@@ -218,19 +219,20 @@ def move(body: MoveIn, request: Request) -> dict:
         raise HTTPException(404, "That photo is not in the last scan. Reload the page and try again.")
     if body.sha != "any" and rec.get("sha256") != body.sha:
         raise HTTPException(409, "The folder was rescanned since this page loaded. Reload the page.")
-    try:
-        overrides = read_json(paths.overrides_file, {}, strict=True)
-    except (ValueError, OSError) as e:  # never overwrite a damaged file: it may hold the user's earlier moves
-        raise HTTPException(409, f"Your saved moves file is damaged, so this move was not saved: {e}") from e
-    if not isinstance(overrides, dict):
-        raise HTTPException(409, "Your saved moves file is damaged, so this move was not saved.")
-    overrides[str(body.id)] = body.key
-    write_json(paths.overrides_file, overrides)
-    try:
-        labels = read_json(paths.labels_file, {}, strict=True)
-    except (ValueError, OSError):
-        return {"ok": True}  # derived data: leave a damaged file alone; the move itself is already stored
-    if isinstance(labels, dict):  # keep the merged labels in step so the page shows the move straight away
-        labels[str(body.id)] = body.key
-        write_json(paths.labels_file, labels)
+    with _move_lock:
+        try:
+            overrides = read_json(paths.overrides_file, {}, strict=True)
+        except (ValueError, OSError) as e:  # never overwrite a damaged file: it may hold the user's earlier moves
+            raise HTTPException(409, f"Your saved moves file is damaged, so this move was not saved: {e}") from e
+        if not isinstance(overrides, dict):
+            raise HTTPException(409, "Your saved moves file is damaged, so this move was not saved.")
+        overrides[str(body.id)] = body.key
+        write_json(paths.overrides_file, overrides)
+        try:
+            labels = read_json(paths.labels_file, {}, strict=True)
+        except (ValueError, OSError):
+            return {"ok": True}  # derived data: leave a damaged file alone; the move itself is already stored
+        if isinstance(labels, dict):  # keep the merged labels in step so the page shows the move straight away
+            labels[str(body.id)] = body.key
+            write_json(paths.labels_file, labels)
     return {"ok": True}

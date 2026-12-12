@@ -531,3 +531,18 @@ def test_folder_change_allowed_when_idle(client, paths):
     _with_cache(paths)
     assert client.post("/api/categories", json={"categories": _cats(paths) + [_cat("brand_new")]}).status_code == 200
     assert not (paths.labels / "batch_0.json").exists()
+
+
+def test_moves_sent_at_the_same_time_are_all_kept(client, paths):
+    from concurrent.futures import ThreadPoolExecutor
+
+    _scan_ids(paths, 20)
+    with ThreadPoolExecutor(8) as pool:
+        codes = list(
+            pool.map(
+                lambda i: client.post("/api/move", json={"id": i, "key": "food", "sha": "any"}).status_code,
+                range(20),
+            )
+        )
+    assert set(codes) == {200}
+    assert len(json.loads(paths.overrides_file.read_text(encoding="utf-8"))) == 20
