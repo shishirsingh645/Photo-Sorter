@@ -310,6 +310,17 @@ def rekey_by_sha(paths: Paths, new_records: list[FileRecord]) -> None:
         raise error
 
 
+def _remove(path: Path) -> None:
+    """Delete `path`, waiting out a reader: Windows refuses while the dashboard or an antivirus has it open."""
+    for _ in range(50):
+        try:
+            path.unlink(missing_ok=True)
+            return
+        except PermissionError:
+            time.sleep(0.1)
+    path.unlink(missing_ok=True)
+
+
 def scan_folder(
     source: Path,
     paths: Paths,
@@ -331,7 +342,7 @@ def scan_folder(
     # The previews are about to go, so the old inventory must go first: if this scan dies half-way, the next
     # run must not take a stale inventory for a finished one and label files whose previews are gone.
     for stale in (paths.inventory_file, paths.slim_file, paths.source_file):
-        stale.unlink(missing_ok=True)
+        _remove(stale)
     for d in (paths.thumbs, paths.mini):
         shutil.rmtree(d, ignore_errors=True)
         d.mkdir(parents=True)

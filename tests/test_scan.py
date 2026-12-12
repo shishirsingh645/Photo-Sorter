@@ -425,3 +425,13 @@ def test_a_scan_that_dies_leaves_no_inventory_for_the_next_run_to_trust(src, pat
     with pytest.raises(RuntimeError):
         scan_folder(src, paths)  # the previews are wiped before the first file is looked at
     assert not scan_is_current(paths, src, 0)
+
+
+def test_a_scan_waits_for_a_reader_to_let_go_of_the_old_files(tmp_path, paths):
+    """Windows refuses to delete an open file, and the dashboard reads slim.json whenever it likes."""
+    src = tmp_path / "src"
+    make_jpeg(src / "a.jpg")
+    scan_folder(src, paths)
+    reader = open(paths.slim_file, encoding="utf-8")  # noqa: SIM115 - closed by the timer
+    threading.Timer(0.3, reader.close).start()
+    assert len(scan_folder(src, paths)) == 1
